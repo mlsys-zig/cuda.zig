@@ -17,36 +17,37 @@ const TileLayout = cuda.cute.StaticRowMajor(.{ 16, 16 });
 const TileSwizzle = cuda.cute.Swizzle(1, 3, 3);
 
 fn gemm16x16x16(p: Params) callconv(.kernel) void {
-    const ptx = cuda.device.ptx;
+    const dev = cuda.device;
+    const ptx = dev.ptx;
     const cute = cuda.cute;
 
-    const lane = ptx.laneId();
+    const lane = dev.warp.laneId();
     const smem_base: [*]addrspace(.shared) u8 = @ptrCast(&dyn_smem);
 
     const gA = cute.makeTensor(p.a, TileLayout{});
     const gB = cute.makeTensor(p.b, TileLayout{});
     const gC = cute.makeTensor(p.c, TileLayout{});
 
-    const sA_ptr: [*]addrspace(.shared) f16 = @ptrCast(@alignCast(smem_base));
-    const sB_ptr: [*]addrspace(.shared) f16 = @ptrCast(@alignCast(&smem_base[p.smem_b_offset]));
+    const sA_ptr = dev.block.sharedPtr(f16, smem_base, 0);
+    const sB_ptr = dev.block.sharedPtr(f16, smem_base, p.smem_b_offset);
     const smem_layout = cute.makeComposedLayout(TileSwizzle, cute.Int(0){}, TileLayout{});
     const sA = cute.makeTensor(sA_ptr, smem_layout);
     const sB = cute.makeTensor(sB_ptr, smem_layout);
 
     const cp_row = lane >> 1;
     const cp_col = (lane & 1) * 8;
-    ptx.cp_async.copy16(.{ .cache = .cache_global }, ptx.smemAddr(@ptrCast(sA.ptrAt(.{ cp_row, cp_col }))), @ptrCast(@alignCast(gA.ptrAt(.{ cp_row, cp_col }))));
-    ptx.cp_async.copy16(.{ .cache = .cache_global }, ptx.smemAddr(@ptrCast(sB.ptrAt(.{ cp_row, cp_col }))), @ptrCast(@alignCast(gB.ptrAt(.{ cp_row, cp_col }))));
+    ptx.cp_async.copy16(.cache_global, .none, @ptrCast(@alignCast(sA.ptrAt(.{ cp_row, cp_col }))), @ptrCast(@alignCast(gA.ptrAt(.{ cp_row, cp_col }))));
+    ptx.cp_async.copy16(.cache_global, .none, @ptrCast(@alignCast(sB.ptrAt(.{ cp_row, cp_col }))), @ptrCast(@alignCast(gB.ptrAt(.{ cp_row, cp_col }))));
     ptx.cp_async.commitGroup();
     ptx.cp_async.waitAll();
-    ptx.barSync(0);
+    dev.block.sync();
 
     const ld_row = lane & 15;
     const ld_col = (lane >> 4) * 8;
-    const a_frag = ptx.ldmatrix.load(.x4, false, ptx.smemAddr(@ptrCast(sA.ptrAt(.{ ld_row, ld_col }))));
-    const b_frag = ptx.ldmatrix.load(.x4, true, ptx.smemAddr(@ptrCast(sB.ptrAt(.{ ld_row, ld_col }))));
+    const a_frag = ptx.ldmatrix.load(.x4, false, @ptrCast(@alignCast(sA.ptrAt(.{ ld_row, ld_col }))));
+    const b_frag = ptx.ldmatrix.load(.x4, true, @ptrCast(@alignCast(sB.ptrAt(.{ ld_row, ld_col }))));
 
-    var acc: [2][4]f32 = .{ .{ 0, 0, 0, 0 }, .{ 0, 0, 0, 0 } };
+    var acc: [2]@Vector(4, f32) = @splat(@splat(0));
     inline for (0..2) |n_tile| {
         acc[n_tile] = ptx.mma.m16n8k16(
             .f16,

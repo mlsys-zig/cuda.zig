@@ -104,7 +104,8 @@ fn SmemPipeline(comptime stages: u32) type {
     comptime {
         if (stages < 2) @compileError("SmemPipeline requires stages >= 2");
     }
-    const ptx = cuda.device.ptx;
+    const dev = cuda.device;
+    const ptx = dev.ptx;
     return struct {
         /// Ready steady-state stage pair: `read_stage` is synchronized for `ldmatrix`,
         /// `write_stage` is free for the next `cp.async` issue.
@@ -125,7 +126,7 @@ fn SmemPipeline(comptime stages: u32) type {
             /// Drains all in-flight `cp.async` groups and synchronizes the CTA before SMEM reuse.
             fn drain(_: Ready) void {
                 ptx.cp_async.waitAll();
-                ptx.barSync(0);
+                dev.block.sync();
             }
         };
 
@@ -137,7 +138,7 @@ fn SmemPipeline(comptime stages: u32) type {
 
             fn waitReady(self: Pending) Ready {
                 ptx.cp_async.waitGroup(stages - 2);
-                ptx.barSync(0);
+                dev.block.sync();
                 return .{
                     .read_stage = self.next_read,
                     .write_stage = self.next_write,
@@ -152,7 +153,7 @@ fn SmemPipeline(comptime stages: u32) type {
         /// Transitions from prologue (`stages - 1` committed groups) into steady state.
         fn enterMainloop() Ready {
             ptx.cp_async.waitGroup(stages - 2);
-            ptx.barSync(0);
+            dev.block.sync();
             return .{
                 .read_stage = 0,
                 .write_stage = stages - 1,
@@ -162,7 +163,7 @@ fn SmemPipeline(comptime stages: u32) type {
 }
 
 fn gemmTiledTn(p: Params) callconv(.kernel) void {
-    const ptx = cuda.device.ptx;
+    const dev = cuda.device;
     comptime std.debug.assert(BK == 32);
     const k_vecs: comptime_int = BK / 8;
 
@@ -172,14 +173,15 @@ fn gemmTiledTn(p: Params) callconv(.kernel) void {
 
     const tile = cuda.device.tile;
     const CopyAB = tile.GmemToSmemTiledCopy(
-        .{ .cache = .cache_global, .prefetch = .l2_128b },
+        .cache_global,
+        .l2_128b,
         cute.StaticRowMajor(.{ NUM_THREADS / k_vecs, k_vecs }),
         8,
     );
     const MmaC = tile.TiledMma(tile.SM80_16x8x16(.f16), WARP_M, WARP_N, BM, BN);
 
-    const tid: u32 = ptx.tidX();
-    const cta = ctaSwizzle(ptx.ctaIdX(), ptx.ctaIdY(), p.raster_factor);
+    const tid: u32 = dev.thread.idX();
+    const cta = ctaSwizzle(dev.block.idX(), dev.block.idY(), p.raster_factor);
     if (cta.m >= p.grid_m or cta.n >= p.grid_n) return;
 
     const valid_m: u32 = @min(BM, p.m - cta.m * BM);
@@ -200,8 +202,8 @@ fn gemmTiledTn(p: Params) callconv(.kernel) void {
         const gA = mA.localTile(.{ Int(BM){}, Int(BK){} }, .{ cta.m, cute.all });
         const gB = mB.localTile(.{ Int(BN){}, Int(BK){} }, .{ cta.n, cute.all });
 
-        const sA_ptr: [*]addrspace(.shared) f16 = @ptrCast(@alignCast(smem_base));
-        const sB_ptr: [*]addrspace(.shared) f16 = @ptrCast(@alignCast(&smem_base[BM * BK * STAGES * @sizeOf(f16)]));
+        const sA_ptr = dev.block.sharedPtr(f16, smem_base, 0);
+        const sB_ptr = dev.block.sharedPtr(f16, smem_base, BM * BK * STAGES * @sizeOf(f16));
         const sA = cute.makeTensor(sA_ptr, cute.makeComposedLayout(cute.Swizzle(3, 3, 3), Int(0){}, SmemA{}));
         const sB = cute.makeTensor(sB_ptr, cute.makeComposedLayout(cute.Swizzle(3, 3, 3), Int(0){}, SmemB{}));
 
@@ -278,29 +280,29 @@ fn gemmTiledTn(p: Params) callconv(.kernel) void {
     }
 
     // Reused-SMEM Swizzle(3, 3, 4) epilogue (32 KiB aliased at SMEM base).
-    const sC_ptr: [*]addrspace(.shared) f16 = @ptrCast(@alignCast(smem_base));
+    const sC_ptr = dev.block.sharedPtr(f16, smem_base, 0);
     const sC = cute.makeTensor(sC_ptr, cute.makeComposedLayout(cute.Swizzle(3, 3, 4), Int(0){}, SmemC{}));
 
     inline for (0..MmaC.m_iter) |m| {
         inline for (0..MmaC.n_iter) |n| {
             const r0, const c0 = thr_mma.cCoordCta(m, n, 0);
             const r2, const c2 = thr_mma.cCoordCta(m, n, 2);
-            const p0: *align(4) addrspace(.shared) u32 = @ptrCast(@alignCast(sC.ptrAt(.{ r0, c0 })));
-            const p2: *align(4) addrspace(.shared) u32 = @ptrCast(@alignCast(sC.ptrAt(.{ r2, c2 })));
-            p0.* = ptx.cvtF16x2(acc[m][n][0], acc[m][n][1]);
-            p2.* = ptx.cvtF16x2(acc[m][n][2], acc[m][n][3]);
+            const p0: *align(4) addrspace(.shared) @Vector(2, f16) = @ptrCast(@alignCast(sC.ptrAt(.{ r0, c0 })));
+            const p2: *align(4) addrspace(.shared) @Vector(2, f16) = @ptrCast(@alignCast(sC.ptrAt(.{ r2, c2 })));
+            p0.* = .{ @floatCast(acc[m][n][0]), @floatCast(acc[m][n][1]) };
+            p2.* = .{ @floatCast(acc[m][n][2]), @floatCast(acc[m][n][3]) };
         }
     }
 
-    ptx.barSync(0);
+    dev.block.sync();
 
     const epi_row_base: u32 = tid / 16;
     const epi_col: u32 = (tid % 16) * 8;
     inline for (0..8) |i| {
         const row: u32 = epi_row_base + @as(u32, i) * 16;
-        const vec: ptx.Vec128 = ptx.loadShared128(@ptrCast(@alignCast(sC.ptrAt(.{ row, epi_col }))));
+        const vec = @as(*align(16) addrspace(.shared) const @Vector(4, u32), @ptrCast(@alignCast(sC.ptrAt(.{ row, epi_col })))).*;
         if (row < valid_m and epi_col + 8 <= valid_n) {
-            ptx.storeGlobal128(@ptrCast(@alignCast(gC.ptrAt(.{ row, epi_col }))), vec);
+            @as(*align(16) addrspace(.global) @Vector(4, u32), @ptrCast(@alignCast(gC.ptrAt(.{ row, epi_col })))).* = vec;
         }
     }
 }

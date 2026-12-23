@@ -1,4 +1,14 @@
-const ptx = @import("../ptx.zig");
+const target = @import("../target.zig");
+
+const Regs2 = extern struct { r0: u32, r1: u32 };
+const Regs4 = extern struct { r0: u32, r1: u32, r2: u32, r3: u32 };
+
+extern fn @"llvm.nvvm.ldmatrix.sync.aligned.m8n8.x1.b16.p3"(*addrspace(.shared) const anyopaque) callconv(.c) u32;
+extern fn @"llvm.nvvm.ldmatrix.sync.aligned.m8n8.x2.b16.p3"(*addrspace(.shared) const anyopaque) callconv(.c) Regs2;
+extern fn @"llvm.nvvm.ldmatrix.sync.aligned.m8n8.x4.b16.p3"(*addrspace(.shared) const anyopaque) callconv(.c) Regs4;
+extern fn @"llvm.nvvm.ldmatrix.sync.aligned.m8n8.x1.trans.b16.p3"(*addrspace(.shared) const anyopaque) callconv(.c) u32;
+extern fn @"llvm.nvvm.ldmatrix.sync.aligned.m8n8.x2.trans.b16.p3"(*addrspace(.shared) const anyopaque) callconv(.c) Regs2;
+extern fn @"llvm.nvvm.ldmatrix.sync.aligned.m8n8.x4.trans.b16.p3"(*addrspace(.shared) const anyopaque) callconv(.c) Regs4;
 
 pub const Count = enum {
     x1,
@@ -14,45 +24,35 @@ pub fn Result(comptime count: Count) type {
     };
 }
 
-pub fn load(
+pub inline fn load(
     comptime count: Count,
     comptime trans: bool,
-    smem_addr: u32,
+    smem_ptr: *align(16) addrspace(.shared) const anyopaque,
 ) Result(count) {
-    ptx.requireSm(75);
-    const trans_str = if (trans) ".trans" else "";
-    switch (count) {
-        .x1 => {
-            var r0: u32 = undefined;
-            asm volatile ("ldmatrix.sync.aligned.m8n8.x1" ++ trans_str ++ ".shared.b16 {%[r0]}, [%[addr]];"
-                : [r0] "=r" (r0),
-                : [addr] "r" (smem_addr),
-                : .{ .memory = true });
-            return .{r0};
-        },
-        .x2 => {
-            var r0: u32 = undefined;
-            var r1: u32 = undefined;
-            asm volatile ("ldmatrix.sync.aligned.m8n8.x2" ++ trans_str ++ ".shared.b16 {%[r0], %[r1]}, [%[addr]];"
-                : [r0] "=r" (r0),
-                  [r1] "=r" (r1),
-                : [addr] "r" (smem_addr),
-                : .{ .memory = true });
-            return .{ r0, r1 };
-        },
-        .x4 => {
-            var r0: u32 = undefined;
-            var r1: u32 = undefined;
-            var r2: u32 = undefined;
-            var r3: u32 = undefined;
-            asm volatile ("ldmatrix.sync.aligned.m8n8.x4" ++ trans_str ++ ".shared.b16 {%[r0], %[r1], %[r2], %[r3]}, [%[addr]];"
-                : [r0] "=r" (r0),
-                  [r1] "=r" (r1),
-                  [r2] "=r" (r2),
-                  [r3] "=r" (r3),
-                : [addr] "r" (smem_addr),
-                : .{ .memory = true });
-            return .{ r0, r1, r2, r3 };
-        },
+    target.require(.sm, .gte, 75);
+    if (trans) {
+        switch (count) {
+            .x1 => return .{@"llvm.nvvm.ldmatrix.sync.aligned.m8n8.x1.trans.b16.p3"(smem_ptr)},
+            .x2 => {
+                const r = @"llvm.nvvm.ldmatrix.sync.aligned.m8n8.x2.trans.b16.p3"(smem_ptr);
+                return .{ r.r0, r.r1 };
+            },
+            .x4 => {
+                const r = @"llvm.nvvm.ldmatrix.sync.aligned.m8n8.x4.trans.b16.p3"(smem_ptr);
+                return .{ r.r0, r.r1, r.r2, r.r3 };
+            },
+        }
+    } else {
+        switch (count) {
+            .x1 => return .{@"llvm.nvvm.ldmatrix.sync.aligned.m8n8.x1.b16.p3"(smem_ptr)},
+            .x2 => {
+                const r = @"llvm.nvvm.ldmatrix.sync.aligned.m8n8.x2.b16.p3"(smem_ptr);
+                return .{ r.r0, r.r1 };
+            },
+            .x4 => {
+                const r = @"llvm.nvvm.ldmatrix.sync.aligned.m8n8.x4.b16.p3"(smem_ptr);
+                return .{ r.r0, r.r1, r.r2, r.r3 };
+            },
+        }
     }
 }

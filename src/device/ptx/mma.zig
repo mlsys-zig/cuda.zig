@@ -1,4 +1,4 @@
-const ptx = @import("../ptx.zig");
+const target = @import("../target.zig");
 
 pub const ElemType = enum {
     f16,
@@ -17,9 +17,9 @@ pub fn m16n8k16(
     comptime b_type: ElemType,
     a: [4]u32,
     b: [2]u32,
-    c: [4]f32,
-) [4]f32 {
-    ptx.requireSm(80);
+    c: @Vector(4, f32),
+) @Vector(4, f32) {
+    target.require(.sm, .gte, 80);
     if (a_type != b_type) {
         @compileError("mma.m16n8k16 requires a_type == b_type on Ampere (.f16.f16 or .bf16.bf16)");
     }

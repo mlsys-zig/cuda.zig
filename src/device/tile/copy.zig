@@ -19,7 +19,8 @@ const TileSpec = struct {
 /// vector-divisible row pitches and composed offsets, backing SMEM covering the full swizzled
 /// destination extent, and skipping nonexistent tiles before slicing `g_tile` in `copyZeroFill`.
 pub fn GmemToSmemTiledCopy(
-    comptime opts: ptx.cp_async.Copy16Options,
+    comptime cache: ptx.cp_async.CacheOp,
+    comptime prefetch: ptx.cp_async.Prefetch,
     comptime ThreadLayout: type,
     comptime vec_elems: comptime_int,
 ) type {
@@ -120,8 +121,8 @@ pub fn GmemToSmemTiledCopy(
                 inline for (0..spec.iters_m) |i| {
                     inline for (0..spec.iters_k) |j| {
                         const src: *align(16) addrspace(.global) const anyopaque = tAgA.ptrAt(.{ @as(u32, i), @as(u32, j) });
-                        const dst = ptx.smemAddr(tAsA.ptrAt(.{ @as(u32, i), @as(u32, j) }));
-                        ptx.cp_async.copy16(opts, dst, src);
+                        const dst: *align(16) addrspace(.shared) anyopaque = tAsA.ptrAt(.{ @as(u32, i), @as(u32, j) });
+                        ptx.cp_async.copy16(cache, prefetch, dst, src);
                     }
                 }
             }
@@ -152,8 +153,8 @@ pub fn GmemToSmemTiledCopy(
                         const pred = row < valid_rows and vec_col < valid_k_vecs;
                         const src: *align(16) addrspace(.global) const anyopaque =
                             if (pred) g_vec.ptrAt(.{ row, vec_col }) else &g_vec.ptr[0];
-                        const dst = ptx.smemAddr(tAsA.ptrAt(.{ @as(u32, i), @as(u32, j) }));
-                        ptx.cp_async.copy16ZeroFill(opts, dst, src, pred);
+                        const dst: *align(16) addrspace(.shared) anyopaque = tAsA.ptrAt(.{ @as(u32, i), @as(u32, j) });
+                        ptx.cp_async.copy16ZeroFill(cache, prefetch, dst, src, pred);
                     }
                 }
             }
@@ -168,7 +169,8 @@ pub fn GmemToSmemTiledCopy(
 
 test "GmemToSmemTiledCopy flat thread layout metadata" {
     const CopyAB = GmemToSmemTiledCopy(
-        .{ .cache = .cache_global, .prefetch = .l2_128b },
+        .cache_global,
+        .l2_128b,
         cute.StaticRowMajor(.{ 64, 4 }),
         8,
     );
@@ -178,7 +180,8 @@ test "GmemToSmemTiledCopy flat thread layout metadata" {
 
 test "GmemToSmemTiledCopy hierarchical thread layout count" {
     const HCopy = GmemToSmemTiledCopy(
-        .{ .cache = .cache_always, .prefetch = .none },
+        .cache_always,
+        .none,
         cute.StaticRowMajor(.{ .{ 8, 8 }, 4 }),
         8,
     );

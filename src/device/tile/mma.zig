@@ -15,7 +15,7 @@ pub fn SM80_16x8x16(comptime elem_type: ptx.mma.ElemType) type {
         pub const K: u32 = 16;
         pub const FragmentA = [4]u32;
         pub const FragmentB = [2]u32;
-        pub const FragmentC = [4]f32;
+        pub const FragmentC = @Vector(4, f32);
 
         pub fn call(a: FragmentA, b: FragmentB, c: FragmentC) FragmentC {
             return ptx.mma.m16n8k16(elem_type, elem_type, a, b, c);
@@ -149,7 +149,7 @@ pub fn TiledMma(
 
             /// Returns a zero-initialized accumulator fragment.
             pub fn makeFragmentC(_: ThreadSlice) FragmentC {
-                const zero_atom: Atom.FragmentC = .{ 0.0, 0.0, 0.0, 0.0 };
+                const zero_atom: Atom.FragmentC = @splat(0.0);
                 const zero_row: [n_iter]Atom.FragmentC = @splat(zero_atom);
                 return @splat(zero_row);
             }
@@ -186,7 +186,7 @@ pub fn TiledMma(
                 var frag: FragmentA = undefined;
                 inline for (0..m_iter) |m| {
                     const row: u32 = warp_m_off + @as(u32, @intCast(m)) * 16 + (self.lane & 15);
-                    frag[m] = ptx.ldmatrix.load(.x4, false, ptx.smemAddr(sA_stage.ptrAt(.{ row, col })));
+                    frag[m] = ptx.ldmatrix.load(.x4, false, @ptrCast(@alignCast(sA_stage.ptrAt(.{ row, col }))));
                 }
                 return frag;
             }
@@ -203,7 +203,7 @@ pub fn TiledMma(
 
                 inline for (0..n_iter / 2) |n_pair| {
                     const row: u32 = warp_n_off + @as(u32, @intCast(n_pair)) * 16 + (self.lane & 7) + ((self.lane >> 4) << 3);
-                    const regs = ptx.ldmatrix.load(.x4, false, ptx.smemAddr(sB_stage.ptrAt(.{ row, col })));
+                    const regs = ptx.ldmatrix.load(.x4, false, @ptrCast(@alignCast(sB_stage.ptrAt(.{ row, col }))));
                     frag[n_pair * 2] = .{ regs[0], regs[1] };
                     frag[n_pair * 2 + 1] = .{ regs[2], regs[3] };
                 }
@@ -211,7 +211,7 @@ pub fn TiledMma(
                 if (comptime n_iter % 2 == 1) {
                     const n_last: usize = n_iter - 1;
                     const row: u32 = warp_n_off + @as(u32, @intCast(n_last)) * 8 + (self.lane & 7);
-                    frag[n_last] = ptx.ldmatrix.load(.x2, false, ptx.smemAddr(sB_stage.ptrAt(.{ row, col })));
+                    frag[n_last] = ptx.ldmatrix.load(.x2, false, @ptrCast(@alignCast(sB_stage.ptrAt(.{ row, col }))));
                 }
 
                 return frag;
@@ -291,7 +291,7 @@ test "TiledMma.makeFragmentC zero-initializes all accumulator elements" {
     const acc = Mma.getThreadSlice(0).makeFragmentC();
     for (acc) |row| {
         for (row) |atom_c| {
-            for (atom_c) |val| try std.testing.expectEqual(@as(f32, 0.0), val);
+            try std.testing.expectEqual(@as(@Vector(4, f32), @splat(0.0)), atom_c);
         }
     }
 }
