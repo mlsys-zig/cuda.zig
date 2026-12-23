@@ -1,4 +1,5 @@
-pub const abi = @import("abi.zig");
-pub const cute = @import("cute.zig");
+pub const abi = @import("abi");
+pub const cute = @import("cute");
+pub const host = @import("host");
+
 pub const device = @import("device.zig");
-pub const host = @import("host.zig");

@@ -1,10 +1,11 @@
 const std = @import("std");
 
-const cute = @import("../../cute.zig");
+const cute = @import("cute");
 const isIntType = cute.traits.isInt;
 const isComposedLayout = cute.traits.isComposedLayout;
 const isTensorType = cute.traits.isTensor;
 const InnerLayoutOf = cute.traits.InnerLayout;
+
 const ptx = @import("../ptx.zig");
 
 /// Ampere `m16n8k16` FP32-accumulate MMA atom (`sm_80+`, `.f16` or `.bf16` inputs).

@@ -1,8 +1,11 @@
 const std = @import("std");
+const builtin = @import("builtin");
 
-const abi = @import("../abi.zig");
-const Context = @import("context.zig").Context;
-const drv = @import("driver.zig");
+const abi = @import("abi");
+
+const CurrentContext = @import("context.zig").CurrentContext;
+const Driver = @import("Driver.zig");
+const c = Driver.c;
 const Stream = @import("stream.zig").Stream;
 
 pub const LaunchConfig = struct {
@@ -23,41 +26,34 @@ fn specParams(comptime Spec: type) type {
 }
 
 pub const Module = struct {
-    raw: drv.CUmodule,
+    raw: c.CUmodule,
 
-    pub fn loadCubin(ctx: Context, cubin: []const u8) drv.Error!Module {
-        if (cubin.len == 0) return drv.Error.InvalidImage;
-        try ctx.bindToThread();
-        var raw_mod: drv.CUmodule = null;
-        try ctx.driver.check(ctx.driver.vt.cuModuleLoadData(&raw_mod, cubin.ptr));
+    pub fn loadCubin(ctx: CurrentContext, cubin: []const u8) Driver.Error!Module {
+        _ = ctx;
+        if (cubin.len == 0) return Driver.Error.InvalidImage;
+        var raw_mod: c.CUmodule = null;
+        try Driver.check(c.cuModuleLoadData(&raw_mod, cubin.ptr));
         return .{ .raw = raw_mod };
     }
 
-    pub fn unload(self: Module, ctx: Context) void {
+    pub fn unload(self: Module, ctx: CurrentContext) void {
+        _ = ctx;
         if (self.raw == null) return;
-        ctx.bindToThread() catch return;
-        _ = ctx.driver.vt.cuModuleUnload(self.raw);
+        _ = c.cuModuleUnload(self.raw);
     }
 
     pub fn getKernel(
         self: Module,
-        ctx: Context,
         comptime Spec: type,
-    ) drv.Error!Kernel(specParams(Spec)) {
-        assertKernelSpec(Spec);
-        try ctx.bindToThread();
-        var raw_fn: drv.CUfunction = null;
-        try ctx.driver.check(ctx.driver.vt.cuModuleGetFunction(&raw_fn, self.raw, Spec.name.ptr));
-        const kernel: Kernel(Spec.Params) = .{ .raw = raw_fn };
+    ) Driver.Error!Kernel(specParams(Spec)) {
+        var raw_fn: c.CUfunction = null;
+        try Driver.check(c.cuModuleGetFunction(&raw_fn, self.raw, Spec.name.ptr));
+        const kernel = Kernel(Spec.Params){ .raw = raw_fn };
         if (Spec.max_dynamic_smem_bytes) |smem| {
-            try kernel.setMaxDynamicSharedBytes(ctx, smem);
+            try kernel.setMaxDynamicSharedBytes(smem);
         }
         return kernel;
     }
-};
-
-const FuncAttribute = enum(c_int) {
-    max_dynamic_shared_size_bytes = 8,
 };
 
 pub fn Kernel(comptime Params: type) type {
@@ -65,29 +61,37 @@ pub fn Kernel(comptime Params: type) type {
     return struct {
         const Self = @This();
 
-        raw: drv.CUfunction,
+        raw: c.CUfunction,
 
         /// Required when `shared_mem_bytes > 49152` on Ampere (`sm_86`).
-        pub fn setMaxDynamicSharedBytes(self: Self, ctx: Context, bytes: u32) drv.Error!void {
-            const val = std.math.cast(c_int, bytes) orelse return drv.Error.InvalidValue;
-            try ctx.bindToThread();
-            try ctx.driver.check(ctx.driver.vt.cuFuncSetAttribute(
+        pub fn setMaxDynamicSharedBytes(self: Self, bytes: u32) Driver.Error!void {
+            const val = std.math.cast(c_int, bytes) orelse return Driver.Error.InvalidValue;
+            try Driver.check(c.cuFuncSetAttribute(
                 self.raw,
-                @backingInt(FuncAttribute.max_dynamic_shared_size_bytes),
+                c.CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES,
                 val,
             ));
         }
 
         pub fn launch(
             self: Self,
-            ctx: Context,
             stream: Stream,
             cfg: LaunchConfig,
             params: Params,
-        ) drv.Error!void {
-            try ctx.bindToThread();
+        ) Driver.Error!void {
+            if (comptime builtin.mode.runtimeSafety()) {
+                if (stream.raw != null) {
+                    var stream_ctx: c.CUcontext = null;
+                    var cur_ctx: c.CUcontext = null;
+                    if (c.cuStreamGetCtx(stream.raw, &stream_ctx) == c.CUDA_SUCCESS and
+                        c.cuCtxGetCurrent(&cur_ctx) == c.CUDA_SUCCESS)
+                    {
+                        std.debug.assert(stream_ctx == cur_ctx);
+                    }
+                }
+            }
             if (Params == void) {
-                try ctx.driver.check(ctx.driver.vt.cuLaunchKernel(
+                try Driver.check(c.cuLaunchKernel(
                     self.raw,
                     cfg.grid.x,
                     cfg.grid.y,
@@ -102,8 +106,8 @@ pub fn Kernel(comptime Params: type) type {
                 ));
             } else {
                 var p = params;
-                var args = [1]*anyopaque{@ptrCast(&p)};
-                try ctx.driver.check(ctx.driver.vt.cuLaunchKernel(
+                var args = [1]?*anyopaque{@ptrCast(&p)};
+                try Driver.check(c.cuLaunchKernel(
                     self.raw,
                     cfg.grid.x,
                     cfg.grid.y,

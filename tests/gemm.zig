@@ -22,7 +22,7 @@ const TileSwizzle = cuda.cute.Swizzle(1, 3, 3);
 
 fn gemm16x16x16(p: Params) void {
     const dev = cuda.device;
-    const ptx = dev.ptx;
+    const ptx = cuda.device.ptx;
     const cute = cuda.cute;
 
     const lane = dev.warp.laneId();
@@ -78,21 +78,21 @@ comptime {
 }
 
 test "gemm 16x16x16" {
-    const drv = cuda.host.driver;
     const cubin align(64) = @embedFile("gemm.cubin");
 
-    var driver = try drv.Driver.init();
-    defer driver.deinit();
+    const drv = try cuda.host.Driver.init();
+    var primary = try cuda.host.Context.init(drv, 0);
+    defer primary.deinit();
+    const guard = try primary.enter();
+    defer guard.exit();
+    const ctx = guard.current;
 
-    const ctx = try driver.retainPrimaryContext(0);
-    defer ctx.deinit();
-
-    const mod = try drv.Module.loadCubin(ctx, cubin);
+    const mod = try cuda.host.Module.loadCubin(ctx, cubin);
     defer mod.unload(ctx);
 
-    const kernel = try mod.getKernel(ctx, GemmKernel);
+    const kernel = try mod.getKernel(GemmKernel);
 
-    const stream = try drv.Stream.init(ctx);
+    const stream = try cuda.host.Stream.init(ctx);
     defer stream.deinit(ctx);
 
     var h_a: [256]f16 = undefined;
@@ -108,23 +108,23 @@ test "gemm 16x16x16" {
         }
     }
 
-    const d_a = try drv.DeviceSlice(f16).alloc(ctx, 256);
+    const d_a = try cuda.host.DeviceSlice(f16).alloc(ctx, 256);
     defer d_a.free(ctx);
-    const d_b = try drv.DeviceSlice(f16).alloc(ctx, 256);
+    const d_b = try cuda.host.DeviceSlice(f16).alloc(ctx, 256);
     defer d_b.free(ctx);
-    const d_c = try drv.DeviceSlice(f32).alloc(ctx, 256);
+    const d_c = try cuda.host.DeviceSlice(f32).alloc(ctx, 256);
     defer d_c.free(ctx);
 
-    try d_a.copyFromHostAsync(ctx, stream, &h_a);
-    try d_b.copyFromHostAsync(ctx, stream, &h_b);
+    try stream.copyHtoD(f16, d_a, &h_a);
+    try stream.copyHtoD(f16, d_b, &h_b);
 
-    const ev_start = try drv.Event.init(ctx);
+    const ev_start = try cuda.host.Event.init(ctx, true, false);
     defer ev_start.deinit(ctx);
-    const ev_end = try drv.Event.init(ctx);
+    const ev_end = try cuda.host.Event.init(ctx, true, false);
     defer ev_end.deinit(ctx);
 
-    try ev_start.record(ctx, stream);
-    try kernel.launch(ctx, stream, .{
+    try ev_start.record(stream);
+    try kernel.launch(stream, .{
         .grid = .{ .x = 1 },
         .block = .{ .x = 32 },
         .shared_mem_bytes = smem_bytes,
@@ -134,11 +134,11 @@ test "gemm 16x16x16" {
         .c = d_c.ptr,
         .smem_b_offset = 56 * 1024,
     });
-    try ev_end.record(ctx, stream);
-    try d_c.copyToHostAsync(ctx, stream, &h_c);
-    try stream.synchronize(ctx);
+    try ev_end.record(stream);
+    try stream.copyDtoH(f32, &h_c, d_c);
+    try stream.synchronize();
 
-    const elapsed_ms = try drv.Event.elapsedMs(ctx, ev_start, ev_end);
+    const elapsed_ms = try cuda.host.Event.elapsedMs(ev_start, ev_end);
     try std.testing.expect(elapsed_ms >= 0.0);
 
     for (0..16) |i| {

@@ -1,4 +1,4 @@
-const abi = @import("../abi.zig");
+const abi = @import("abi");
 const Dim3 = abi.Dim3;
 
 extern fn @"llvm.nvvm.read.ptx.sreg.tid.x"() callconv(.c) u32;

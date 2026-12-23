@@ -54,16 +54,15 @@ fn ctaSwizzle(bidx: u32, bidy: u32, f: u32) struct { m: u32, n: u32 } {
 
 /// Configured `gemm_tiled_tn` kernel handle with dynamic shared memory already set.
 pub const PreparedKernel = struct {
-    raw: cuda.host.driver.Kernel(Params),
+    raw: cuda.host.Kernel(Params),
 
-    pub fn init(ctx: cuda.host.driver.Context, mod: cuda.host.driver.Module) !PreparedKernel {
-        return .{ .raw = try mod.getKernel(ctx, GemmTiledKernel) };
+    pub fn init(mod: cuda.host.Module) !PreparedKernel {
+        return .{ .raw = try mod.getKernel(GemmTiledKernel) };
     }
 
     pub fn launch(
         self: PreparedKernel,
-        ctx: cuda.host.driver.Context,
-        stream: cuda.host.driver.Stream,
+        stream: cuda.host.Stream,
         a: cuda.abi.GlobalConstPtr(f16),
         b: cuda.abi.GlobalConstPtr(f16),
         c: cuda.abi.GlobalPtr(f16),
@@ -79,7 +78,7 @@ pub const PreparedKernel = struct {
         const grid_n = ceilDiv(n, BN);
         const f = rasterFactor(grid_n);
 
-        try self.raw.launch(ctx, stream, .{
+        try self.raw.launch(stream, .{
             .grid = .{ .x = grid_m * f, .y = ceilDiv(grid_n, f), .z = 1 },
             .block = .{ .x = NUM_THREADS, .y = 1, .z = 1 },
             .shared_mem_bytes = smem_bytes,
@@ -106,7 +105,7 @@ fn SmemPipeline(comptime stages: u32) type {
         if (stages < 2) @compileError("SmemPipeline requires stages >= 2");
     }
     const dev = cuda.device;
-    const ptx = dev.ptx;
+    const ptx = cuda.device.ptx;
     return struct {
         /// Ready steady-state stage pair: `read_stage` is synchronized for `ldmatrix`,
         /// `write_stage` is free for the next `cp.async` issue.
@@ -313,31 +312,44 @@ comptime {
 }
 
 const TestEnv = struct {
-    drv: cuda.host.driver.Driver,
-    ctx: cuda.host.driver.Context,
-    mod: cuda.host.driver.Module,
+    primary: cuda.host.Context,
+    guard: cuda.host.Context.Guard,
+    mod: cuda.host.Module,
+    stream: cuda.host.Stream,
     kernel: PreparedKernel,
 
-    fn init(self: *TestEnv) !void {
-        self.drv = try cuda.host.driver.Driver.init();
-        errdefer self.drv.deinit();
-        self.ctx = try self.drv.retainPrimaryContext(0);
-        errdefer self.ctx.deinit();
-        self.mod = try cuda.host.driver.Module.loadCubin(self.ctx, @embedFile("gemm_tiled.cubin"));
-        errdefer self.mod.unload(self.ctx);
-        self.kernel = try PreparedKernel.init(self.ctx, self.mod);
+    fn init() !TestEnv {
+        const drv = try cuda.host.Driver.init();
+        var primary = try cuda.host.Context.init(drv, 0);
+        errdefer primary.deinit();
+        const guard = try primary.enter();
+        errdefer guard.exit();
+        const ctx = guard.current;
+        const mod = try cuda.host.Module.loadCubin(ctx, @embedFile("gemm_tiled.cubin"));
+        errdefer mod.unload(ctx);
+        const stream = try cuda.host.Stream.init(ctx);
+        errdefer stream.deinit(ctx);
+        const kernel = try PreparedKernel.init(mod);
+        return .{
+            .primary = primary,
+            .guard = guard,
+            .mod = mod,
+            .stream = stream,
+            .kernel = kernel,
+        };
     }
 
     fn deinit(self: *TestEnv) void {
-        self.mod.unload(self.ctx);
-        self.ctx.deinit();
-        self.drv.deinit();
+        const ctx = self.guard.current;
+        self.stream.deinit(ctx);
+        self.mod.unload(ctx);
+        self.guard.exit();
+        self.primary.deinit();
     }
 };
 
 fn runGemmCase(
-    ctx: cuda.host.driver.Context,
-    kernel: PreparedKernel,
+    env: *const TestEnv,
     allocator: std.mem.Allocator,
     m: u32,
     n: u32,
@@ -373,22 +385,23 @@ fn runGemmCase(
     // Pre-fill C with sentinel to ensure K=0 actually overwrites C with exact 0.
     @memset(h_c[0..c_len], @as(f16, 42.0));
 
-    var d_a = try cuda.host.driver.DeviceSlice(f16).alloc(ctx, @max(a_len, 8));
-    defer d_a.free(ctx);
-    var d_b = try cuda.host.driver.DeviceSlice(f16).alloc(ctx, @max(b_len, 8));
-    defer d_b.free(ctx);
-    var d_c = try cuda.host.driver.DeviceSlice(f16).alloc(ctx, @max(c_len, 8));
-    defer d_c.free(ctx);
+    const cur = env.guard.current;
+    const d_a = try cuda.host.DeviceSlice(f16).alloc(cur, @max(a_len, 8));
+    defer d_a.free(cur);
+    const d_b = try cuda.host.DeviceSlice(f16).alloc(cur, @max(b_len, 8));
+    defer d_b.free(cur);
+    const d_c = try cuda.host.DeviceSlice(f16).alloc(cur, @max(c_len, 8));
+    defer d_c.free(cur);
 
-    if (a_len > 0) try d_a.subslice(0, a_len).copyFromHost(ctx, h_a[0..a_len]);
-    if (b_len > 0) try d_b.subslice(0, b_len).copyFromHost(ctx, h_b[0..b_len]);
-    if (c_len > 0) try d_c.subslice(0, c_len).copyFromHost(ctx, h_c[0..c_len]);
+    if (a_len > 0) try env.stream.copyHtoD(f16, d_a.subslice(0, a_len), h_a[0..a_len]);
+    if (b_len > 0) try env.stream.copyHtoD(f16, d_b.subslice(0, b_len), h_b[0..b_len]);
+    if (c_len > 0) try env.stream.copyHtoD(f16, d_c.subslice(0, c_len), h_c[0..c_len]);
 
-    try kernel.launch(ctx, cuda.host.driver.Stream.default, d_a.constPtr(), d_b.constPtr(), d_c.ptr, m, n, k);
-    try ctx.synchronize();
+    try env.kernel.launch(env.stream, d_a.constPtr(), d_b.constPtr(), d_c.ptr, m, n, k);
+    if (c_len > 0) try env.stream.copyDtoH(f16, h_c[0..c_len], d_c.subslice(0, c_len));
+    try env.stream.synchronize();
 
     if (c_len == 0) return;
-    try d_c.subslice(0, c_len).copyToHost(ctx, h_c[0..c_len]);
 
     const atol: f32 = if (use_random) 5e-2 else 1e-3;
     const rtol: f32 = if (use_random) 1e-2 else 1e-5;
@@ -425,75 +438,70 @@ fn runGemmCase(
 }
 
 test "gemm_tiled_tn aligned standard shapes" {
-    var env: TestEnv = undefined;
-    try env.init();
+    var env = try TestEnv.init();
     defer env.deinit();
-    try runGemmCase(env.ctx, env.kernel, std.testing.allocator, 128, 128, 32, false);
-    try runGemmCase(env.ctx, env.kernel, std.testing.allocator, 128, 128, 32, true);
-    try runGemmCase(env.ctx, env.kernel, std.testing.allocator, 512, 512, 512, true);
+    try runGemmCase(&env, std.testing.allocator, 128, 128, 32, false);
+    try runGemmCase(&env, std.testing.allocator, 128, 128, 32, true);
+    try runGemmCase(&env, std.testing.allocator, 512, 512, 512, true);
 }
 
 test "gemm_tiled_tn partial M/N and K residue" {
-    var env: TestEnv = undefined;
-    try env.init();
+    var env = try TestEnv.init();
     defer env.deinit();
-    try runGemmCase(env.ctx, env.kernel, std.testing.allocator, 130, 248, 40, false);
-    try runGemmCase(env.ctx, env.kernel, std.testing.allocator, 130, 248, 40, true);
+    try runGemmCase(&env, std.testing.allocator, 130, 248, 40, false);
+    try runGemmCase(&env, std.testing.allocator, 130, 248, 40, true);
 }
 
 test "gemm_tiled_tn short and wraparound K pipeline depths" {
-    var env: TestEnv = undefined;
-    try env.init();
+    var env = try TestEnv.init();
     defer env.deinit();
     for ([_]u32{ 8, 16, 24, 32, 64, 96, 128, 136 }) |k_val| {
-        try runGemmCase(env.ctx, env.kernel, std.testing.allocator, 128, 128, k_val, false);
+        try runGemmCase(&env, std.testing.allocator, 128, 128, k_val, false);
     }
 }
 
 test "gemm_tiled_tn adaptive rasterization tails" {
-    var env: TestEnv = undefined;
-    try env.init();
+    var env = try TestEnv.init();
     defer env.deinit();
-    try runGemmCase(env.ctx, env.kernel, std.testing.allocator, 128, 384, 32, false); // grid_n = 3, f = 4
-    try runGemmCase(env.ctx, env.kernel, std.testing.allocator, 128, 768, 32, false); // grid_n = 6, f = 8
-    try runGemmCase(env.ctx, env.kernel, std.testing.allocator, 256, 1024, 32, true); // grid_m = 2 < 8, grid_n = 8
+    try runGemmCase(&env, std.testing.allocator, 128, 384, 32, false); // grid_n = 3, f = 4
+    try runGemmCase(&env, std.testing.allocator, 128, 768, 32, false); // grid_n = 6, f = 8
+    try runGemmCase(&env, std.testing.allocator, 256, 1024, 32, true); // grid_m = 2 < 8, grid_n = 8
 }
 
 test "gemm_tiled_tn degenerate K=0, M=0, N=0" {
-    var env: TestEnv = undefined;
-    try env.init();
+    var env = try TestEnv.init();
     defer env.deinit();
-    try runGemmCase(env.ctx, env.kernel, std.testing.allocator, 130, 128, 0, false);
-    try runGemmCase(env.ctx, env.kernel, std.testing.allocator, 0, 128, 32, false);
-    try runGemmCase(env.ctx, env.kernel, std.testing.allocator, 128, 0, 32, false);
+    try runGemmCase(&env, std.testing.allocator, 130, 128, 0, false);
+    try runGemmCase(&env, std.testing.allocator, 0, 128, 32, false);
+    try runGemmCase(&env, std.testing.allocator, 128, 0, 32, false);
 }
 
 test "gemm_tiled_tn rejects misaligned pointers and non-multiple-of-8 N/K" {
-    var env: TestEnv = undefined;
-    try env.init();
+    var env = try TestEnv.init();
     defer env.deinit();
-    var d_buf = try cuda.host.driver.DeviceSlice(f16).alloc(env.ctx, 128 * 128);
-    defer d_buf.free(env.ctx);
+    const cur = env.guard.current;
+    const d_buf = try cuda.host.DeviceSlice(f16).alloc(cur, 128 * 128);
+    defer d_buf.free(cur);
     const misaligned = d_buf.subslice(1, 128 * 128);
 
     try std.testing.expectError(
         error.UnsupportedAlignment,
-        env.kernel.launch(env.ctx, cuda.host.driver.Stream.default, misaligned.constPtr(), d_buf.constPtr(), d_buf.ptr, 128, 128, 32),
+        env.kernel.launch(cuda.host.Stream.default, misaligned.constPtr(), d_buf.constPtr(), d_buf.ptr, 128, 128, 32),
     );
     try std.testing.expectError(
         error.UnsupportedAlignment,
-        env.kernel.launch(env.ctx, cuda.host.driver.Stream.default, d_buf.constPtr(), misaligned.constPtr(), d_buf.ptr, 128, 128, 32),
+        env.kernel.launch(cuda.host.Stream.default, d_buf.constPtr(), misaligned.constPtr(), d_buf.ptr, 128, 128, 32),
     );
     try std.testing.expectError(
         error.UnsupportedAlignment,
-        env.kernel.launch(env.ctx, cuda.host.driver.Stream.default, d_buf.constPtr(), d_buf.constPtr(), misaligned.ptr, 128, 128, 32),
+        env.kernel.launch(cuda.host.Stream.default, d_buf.constPtr(), d_buf.constPtr(), misaligned.ptr, 128, 128, 32),
     );
     try std.testing.expectError(
         error.UnsupportedAlignment,
-        env.kernel.launch(env.ctx, cuda.host.driver.Stream.default, d_buf.constPtr(), d_buf.constPtr(), d_buf.ptr, 128, 130, 32),
+        env.kernel.launch(cuda.host.Stream.default, d_buf.constPtr(), d_buf.constPtr(), d_buf.ptr, 128, 130, 32),
     );
     try std.testing.expectError(
         error.UnsupportedAlignment,
-        env.kernel.launch(env.ctx, cuda.host.driver.Stream.default, d_buf.constPtr(), d_buf.constPtr(), d_buf.ptr, 128, 128, 30),
+        env.kernel.launch(cuda.host.Stream.default, d_buf.constPtr(), d_buf.constPtr(), d_buf.ptr, 128, 128, 30),
     );
 }

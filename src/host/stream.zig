@@ -1,67 +1,109 @@
-const Context = @import("context.zig").Context;
-const drv = @import("driver.zig");
-
-const stream_non_blocking: c_uint = 1;
-const event_default: c_uint = 0;
+const CurrentContext = @import("context.zig").CurrentContext;
+const DeviceSlice = @import("memory.zig").DeviceSlice;
+const Driver = @import("Driver.zig");
+const c = Driver.c;
 
 pub const Stream = struct {
-    raw: drv.CUstream = null,
+    raw: c.CUstream = null,
 
-    pub const default: Stream = .{ .raw = null };
+    pub const default = Stream{ .raw = null };
 
     pub fn fromRaw(raw: ?*anyopaque) Stream {
-        return .{ .raw = raw };
+        return .{ .raw = @ptrCast(raw) };
     }
 
-    pub fn init(ctx: Context) drv.Error!Stream {
-        try ctx.bindToThread();
-        var raw_stream: drv.CUstream = null;
-        try ctx.driver.check(ctx.driver.vt.cuStreamCreate(&raw_stream, stream_non_blocking));
+    pub fn init(ctx: CurrentContext) Driver.Error!Stream {
+        _ = ctx;
+        var raw_stream: c.CUstream = null;
+        try Driver.check(c.cuStreamCreate(&raw_stream, @intCast(c.CU_STREAM_NON_BLOCKING)));
         return .{ .raw = raw_stream };
     }
 
-    pub fn deinit(self: Stream, ctx: Context) void {
+    pub fn deinit(self: Stream, ctx: CurrentContext) void {
+        _ = ctx;
         if (self.raw == null) return;
-        ctx.bindToThread() catch return;
-        _ = ctx.driver.vt.cuStreamDestroy(self.raw);
+        _ = c.cuStreamDestroy(self.raw);
     }
 
-    pub fn synchronize(self: Stream, ctx: Context) drv.Error!void {
-        try ctx.bindToThread();
-        try ctx.driver.check(ctx.driver.vt.cuStreamSynchronize(self.raw));
+    pub fn synchronize(self: Stream) Driver.Error!void {
+        try Driver.check(c.cuStreamSynchronize(self.raw));
+    }
+
+    pub fn copyHtoD(self: Stream, comptime T: type, dst: DeviceSlice(T), src: []const T) Driver.Error!void {
+        if (src.len != dst.len) return Driver.Error.LengthMismatch;
+        if (src.len == 0) return;
+        try Driver.check(c.cuMemcpyHtoDAsync(dst.ptr.raw(), src.ptr, dst.byteSize(), self.raw));
+    }
+
+    pub fn copyDtoH(self: Stream, comptime T: type, dst: []T, src: DeviceSlice(T)) Driver.Error!void {
+        if (dst.len != src.len) return Driver.Error.LengthMismatch;
+        if (dst.len == 0) return;
+        try Driver.check(c.cuMemcpyDtoHAsync(dst.ptr, src.ptr.raw(), src.byteSize(), self.raw));
+    }
+
+    pub fn copyDtoD(self: Stream, comptime T: type, dst: DeviceSlice(T), src: DeviceSlice(T)) Driver.Error!void {
+        if (dst.len != src.len) return Driver.Error.LengthMismatch;
+        if (dst.len == 0) return;
+        try Driver.check(c.cuMemcpyDtoDAsync(dst.ptr.raw(), src.ptr.raw(), dst.byteSize(), self.raw));
+    }
+
+    pub fn waitEvent(self: Stream, event: Event) Driver.Error!void {
+        try Driver.check(c.cuStreamWaitEvent(self.raw, event.raw, 0));
+    }
+
+    pub fn query(self: Stream) Driver.Error!bool {
+        return switch (c.cuStreamQuery(self.raw)) {
+            c.CUDA_SUCCESS => true,
+            c.CUDA_ERROR_NOT_READY => false,
+            else => |res| {
+                try Driver.check(res);
+                unreachable;
+            },
+        };
     }
 };
 
 pub const Event = struct {
-    raw: drv.CUevent,
+    raw: c.CUevent,
 
-    pub fn init(ctx: Context) drv.Error!Event {
-        try ctx.bindToThread();
-        var raw_ev: drv.CUevent = null;
-        try ctx.driver.check(ctx.driver.vt.cuEventCreate(&raw_ev, event_default));
+    pub fn init(ctx: CurrentContext, timing: bool, blocking: bool) Driver.Error!Event {
+        _ = ctx;
+        var flags: c_uint = 0;
+        if (blocking) flags |= @intCast(c.CU_EVENT_BLOCKING_SYNC);
+        if (!timing) flags |= @intCast(c.CU_EVENT_DISABLE_TIMING);
+        var raw_ev: c.CUevent = null;
+        try Driver.check(c.cuEventCreate(&raw_ev, flags));
         return .{ .raw = raw_ev };
     }
 
-    pub fn deinit(self: Event, ctx: Context) void {
+    pub fn deinit(self: Event, ctx: CurrentContext) void {
+        _ = ctx;
         if (self.raw == null) return;
-        ctx.bindToThread() catch return;
-        _ = ctx.driver.vt.cuEventDestroy(self.raw);
+        _ = c.cuEventDestroy(self.raw);
     }
 
-    pub fn record(self: Event, ctx: Context, stream: Stream) drv.Error!void {
-        try ctx.bindToThread();
-        try ctx.driver.check(ctx.driver.vt.cuEventRecord(self.raw, stream.raw));
+    pub fn record(self: Event, stream: Stream) Driver.Error!void {
+        try Driver.check(c.cuEventRecord(self.raw, stream.raw));
     }
 
-    pub fn synchronize(self: Event, ctx: Context) drv.Error!void {
-        try ctx.bindToThread();
-        try ctx.driver.check(ctx.driver.vt.cuEventSynchronize(self.raw));
+    pub fn query(self: Event) Driver.Error!bool {
+        return switch (c.cuEventQuery(self.raw)) {
+            c.CUDA_SUCCESS => true,
+            c.CUDA_ERROR_NOT_READY => false,
+            else => |res| {
+                try Driver.check(res);
+                unreachable;
+            },
+        };
     }
 
-    pub fn elapsedMs(ctx: Context, start: Event, end: Event) drv.Error!f32 {
-        try ctx.bindToThread();
+    pub fn synchronize(self: Event) Driver.Error!void {
+        try Driver.check(c.cuEventSynchronize(self.raw));
+    }
+
+    pub fn elapsedMs(start: Event, end: Event) Driver.Error!f32 {
         var ms: f32 = 0;
-        try ctx.driver.check(ctx.driver.vt.cuEventElapsedTime(&ms, start.raw, end.raw));
+        try Driver.check(c.cuEventElapsedTime(&ms, start.raw, end.raw));
         return ms;
     }
 };

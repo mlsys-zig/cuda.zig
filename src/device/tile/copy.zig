@@ -1,10 +1,11 @@
 const std = @import("std");
 
-const cute = @import("../../cute.zig");
+const cute = @import("cute");
 const isIntType = cute.traits.isInt;
 const isLayoutType = cute.traits.isLayout;
 const isTensorType = cute.traits.isTensor;
 const InnerLayoutOf = cute.traits.InnerLayout;
+
 const ptx = @import("../ptx.zig");
 
 const TileSpec = struct {

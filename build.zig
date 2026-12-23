@@ -50,7 +50,13 @@ pub const DeviceTarget = struct {
     cuda_module: *std.Build.Module,
 
     pub fn init(b: *std.Build, cuda_dep: *std.Build.Dependency, opts: DeviceTargetOptions) DeviceTarget {
-        return initRoot(b, cuda_dep.path("src/root.zig"), opts);
+        return initRoot(
+            b,
+            cuda_dep.path("src/root.zig"),
+            cuda_dep.module("abi"),
+            cuda_dep.module("cute"),
+            opts,
+        );
     }
 
     fn validatePtxFeature(ptx: []const u8) void {
@@ -64,7 +70,13 @@ pub const DeviceTarget = struct {
         }
     }
 
-    fn initRoot(b: *std.Build, cuda_root: std.Build.LazyPath, opts: DeviceTargetOptions) DeviceTarget {
+    fn initRoot(
+        b: *std.Build,
+        cuda_root: std.Build.LazyPath,
+        abi_mod: *std.Build.Module,
+        cute_mod: *std.Build.Module,
+        opts: DeviceTargetOptions,
+    ) DeviceTarget {
         const cpu_features = if (opts.ptx_feature) |ptx| blk: {
             validatePtxFeature(ptx);
             break :blk b.fmt("{s}+{s}", .{ @tagName(opts.arch), ptx });
@@ -86,6 +98,8 @@ pub const DeviceTarget = struct {
             .strip = opts.strip,
             .link_libc = false,
         });
+        cuda_mod.addImport("abi", abi_mod);
+        cuda_mod.addImport("cute", cute_mod);
 
         return .{
             .b = b,
@@ -150,28 +164,56 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
-    _ = b.addModule("abi", .{
+    const abi_mod = b.addModule("abi", .{
         .root_source_file = b.path("src/abi.zig"),
     });
 
-    _ = b.addModule("cute", .{
+    const cute_mod = b.addModule("cute", .{
         .root_source_file = b.path("src/cute.zig"),
     });
+
+    const cuda_home = b.option([]const u8, "cuda-home", "Path to CUDA toolkit") orelse "/usr/local/cuda";
+
+    const cuda_c = b.addTranslateC(.{
+        .root_source_file = .{ .cwd_relative = b.fmt("{s}/include/cuda.h", .{cuda_home}) },
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+    });
+    cuda_c.addIncludePath(.{ .cwd_relative = b.fmt("{s}/include", .{cuda_home}) });
+    const cuda_c_mod = cuda_c.createModule();
+    const cuda_stubs = std.Build.LazyPath{ .cwd_relative = b.fmt("{s}/lib64/stubs", .{cuda_home}) };
+
+    const host_mod = b.addModule("host", .{
+        .root_source_file = b.path("src/host.zig"),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+    });
+    host_mod.addImport("abi", abi_mod);
+    host_mod.addImport("cuda_c", cuda_c_mod);
+    host_mod.addLibraryPath(cuda_stubs);
+    host_mod.linkSystemLibrary("cuda", .{});
 
     const cuda_mod = b.addModule("cuda", .{
         .root_source_file = b.path("src/root.zig"),
         .target = target,
         .optimize = optimize,
-        .link_libc = true,
     });
+    cuda_mod.addImport("abi", abi_mod);
+    cuda_mod.addImport("cute", cute_mod);
+    cuda_mod.addImport("host", host_mod);
 
     const test_step = b.step("test", "Run unit and GPU tests");
-    test_step.dependOn(addUnitTests(b, target, optimize));
-    test_step.dependOn(addGpuTests(b, cuda_mod, target, optimize));
+    test_step.dependOn(addUnitTests(b, abi_mod, cute_mod, cuda_c_mod, target, optimize));
+    test_step.dependOn(addGpuTests(b, cuda_mod, abi_mod, cute_mod, target, optimize));
 }
 
 fn addUnitTests(
     b: *std.Build,
+    abi_mod: *std.Build.Module,
+    cute_mod: *std.Build.Module,
+    cuda_c_mod: *std.Build.Module,
     target: std.Build.ResolvedTarget,
     optimize: std.builtin.OptimizeMode,
 ) *std.Build.Step {
@@ -201,6 +243,8 @@ fn addUnitTests(
         .optimize = optimize,
         .link_libc = false,
     });
+    device_test_mod.addImport("abi", abi_mod);
+    device_test_mod.addImport("cute", cute_mod);
     const device_tests = b.addTest(.{
         .name = "device-tests",
         .root_module = device_test_mod,
@@ -216,13 +260,15 @@ fn addUnitTests(
 fn addGpuTests(
     b: *std.Build,
     cuda_mod: *std.Build.Module,
+    abi_mod: *std.Build.Module,
+    cute_mod: *std.Build.Module,
     target: std.Build.ResolvedTarget,
     optimize: std.builtin.OptimizeMode,
 ) *std.Build.Step {
     const arch = b.option(Arch, "cuda-arch", "Target CUDA SM for GPU tests") orelse .sm_80;
     const ptx_feature = b.option([]const u8, "cuda-ptx", "PTX ISA feature (e.g. ptx80, ptx87)") orelse "ptx80";
     const ptxas_verbose = b.option(bool, "ptxas-verbose", "Pass -v to ptxas") orelse false;
-    const nv = DeviceTarget.initRoot(b, b.path("src/root.zig"), .{
+    const nv = DeviceTarget.initRoot(b, b.path("src/root.zig"), abi_mod, cute_mod, .{
         .arch = arch,
         .ptx_feature = ptx_feature,
         .verbose = ptxas_verbose,
