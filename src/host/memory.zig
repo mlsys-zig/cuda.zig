@@ -1,7 +1,8 @@
 const std = @import("std");
-const root = @import("../root.zig");
-const drv = @import("../driver.zig");
+
+const abi = @import("../abi.zig");
 const Context = @import("context.zig").Context;
+const drv = @import("driver.zig");
 const Stream = @import("stream.zig").Stream;
 
 pub fn DeviceSlice(comptime T: type) type {
@@ -12,10 +13,10 @@ pub fn DeviceSlice(comptime T: type) type {
     return struct {
         const Self = @This();
 
-        ptr: root.GlobalPtr(T),
+        ptr: abi.GlobalPtr(T),
         len: usize,
 
-        pub fn fromRaw(ptr: root.GlobalPtr(T), len: usize) Self {
+        pub fn fromRaw(ptr: abi.GlobalPtr(T), len: usize) Self {
             return .{ .ptr = ptr, .len = len };
         }
 

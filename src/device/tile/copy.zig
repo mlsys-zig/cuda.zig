@@ -1,19 +1,11 @@
 const std = @import("std");
-const ptx = @import("../../ptx.zig");
-const int = @import("../int.zig");
-const layout_mod = @import("../layout.zig");
-const composed_mod = @import("../composed_layout.zig");
-const tensor_mod = @import("../tensor.zig");
 
-const isIntType = int.isIntType;
-const isLayoutType = layout_mod.isLayoutType;
-const isComposedLayout = composed_mod.isComposedLayout;
-const isTensorType = tensor_mod.isTensorType;
-
-fn InnerLayoutOf(comptime L: type) type {
-    if (isComposedLayout(L)) return L.InnerType;
-    return L;
-}
+const cute = @import("../../cute.zig");
+const isIntType = cute.traits.isInt;
+const isLayoutType = cute.traits.isLayout;
+const isTensorType = cute.traits.isTensor;
+const InnerLayoutOf = cute.traits.InnerLayout;
+const ptx = @import("../ptx.zig");
 
 const TileSpec = struct {
     tile_rows: comptime_int,
@@ -127,7 +119,7 @@ pub fn GmemToSmemTiledCopy(
 
                 inline for (0..spec.iters_m) |i| {
                     inline for (0..spec.iters_k) |j| {
-                        const src: *const addrspace(.global) align(16) anyopaque = tAgA.ptrAt(.{ @as(u32, i), @as(u32, j) });
+                        const src: *align(16) addrspace(.global) const anyopaque = tAgA.ptrAt(.{ @as(u32, i), @as(u32, j) });
                         const dst = ptx.smemAddr(tAsA.ptrAt(.{ @as(u32, i), @as(u32, j) }));
                         ptx.cp_async.copy16(opts, dst, src);
                     }
@@ -158,7 +150,7 @@ pub fn GmemToSmemTiledCopy(
                         const row: u32 = @intCast(thr_row + @as(ThreadLayout.Index, i) * thread_rows);
                         const vec_col: u32 = @intCast(thr_col + @as(ThreadLayout.Index, j) * thread_cols);
                         const pred = row < valid_rows and vec_col < valid_k_vecs;
-                        const src: *const addrspace(.global) align(16) anyopaque =
+                        const src: *align(16) addrspace(.global) const anyopaque =
                             if (pred) g_vec.ptrAt(.{ row, vec_col }) else &g_vec.ptr[0];
                         const dst = ptx.smemAddr(tAsA.ptrAt(.{ @as(u32, i), @as(u32, j) }));
                         ptx.cp_async.copy16ZeroFill(opts, dst, src, pred);
@@ -177,7 +169,7 @@ pub fn GmemToSmemTiledCopy(
 test "GmemToSmemTiledCopy flat thread layout metadata" {
     const CopyAB = GmemToSmemTiledCopy(
         .{ .cache = .cache_global, .prefetch = .l2_128b },
-        layout_mod.StaticRowMajor(.{ 64, 4 }),
+        cute.StaticRowMajor(.{ 64, 4 }),
         8,
     );
     try std.testing.expectEqual(@as(u32, 256), CopyAB.num_threads);
@@ -187,7 +179,7 @@ test "GmemToSmemTiledCopy flat thread layout metadata" {
 test "GmemToSmemTiledCopy hierarchical thread layout count" {
     const HCopy = GmemToSmemTiledCopy(
         .{ .cache = .cache_always, .prefetch = .none },
-        layout_mod.StaticRowMajor(.{ .{ 8, 8 }, 4 }),
+        cute.StaticRowMajor(.{ .{ 8, 8 }, 4 }),
         8,
     );
     try std.testing.expectEqual(@as(u32, 256), HCopy.num_threads);

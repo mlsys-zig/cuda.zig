@@ -1,6 +1,6 @@
 const std = @import("std");
-const int = @import("int.zig");
 
+const int = @import("int.zig");
 const Int = int.Int;
 const all = int.all;
 const isIntType = int.isIntType;

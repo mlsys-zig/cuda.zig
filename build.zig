@@ -84,6 +84,7 @@ pub const DeviceTarget = struct {
             .target = dev_target,
             .optimize = opts.optimize,
             .strip = opts.strip,
+            .link_libc = false,
         });
 
         return .{
@@ -137,30 +138,79 @@ pub const DeviceTarget = struct {
             .cubin = cubin,
         };
     }
+
+    pub fn embedCubin(self: DeviceTarget, host_mod: *std.Build.Module, opts: CubinOptions) CubinArtifact {
+        const artifact = self.addCubin(opts);
+        artifact.embed(host_mod);
+        return artifact;
+    }
 };
 
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
+    _ = b.addModule("abi", .{
+        .root_source_file = b.path("src/abi.zig"),
+    });
+
+    _ = b.addModule("cute", .{
+        .root_source_file = b.path("src/cute.zig"),
+    });
+
     const cuda_mod = b.addModule("cuda", .{
         .root_source_file = b.path("src/root.zig"),
         .target = target,
         .optimize = optimize,
-        .link_libc = (target.result.cpu.arch != .nvptx64),
+        .link_libc = true,
     });
 
     const test_step = b.step("test", "Run unit and GPU tests");
-    test_step.dependOn(addUnitTests(b, cuda_mod));
+    test_step.dependOn(addUnitTests(b, target, optimize));
     test_step.dependOn(addGpuTests(b, cuda_mod, target, optimize));
 }
 
-fn addUnitTests(b: *std.Build, cuda_mod: *std.Build.Module) *std.Build.Step {
-    const unit_tests = b.addTest(.{
-        .name = "cuda-tests",
-        .root_module = cuda_mod,
+fn addUnitTests(
+    b: *std.Build,
+    target: std.Build.ResolvedTarget,
+    optimize: std.builtin.OptimizeMode,
+) *std.Build.Step {
+    const abi_tests = b.addTest(.{
+        .name = "abi-tests",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/abi.zig"),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = false,
+        }),
     });
-    return &b.addRunArtifact(unit_tests).step;
+
+    const cute_tests = b.addTest(.{
+        .name = "cute-tests",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/cute.zig"),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = false,
+        }),
+    });
+
+    const device_test_mod = b.createModule(.{
+        .root_source_file = b.path("src/device.zig"),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = false,
+    });
+    const device_tests = b.addTest(.{
+        .name = "device-tests",
+        .root_module = device_test_mod,
+    });
+
+    const unit_step = b.step("test-unit", "Run host unit tests");
+    unit_step.dependOn(&b.addRunArtifact(abi_tests).step);
+    unit_step.dependOn(&b.addRunArtifact(cute_tests).step);
+    unit_step.dependOn(&b.addRunArtifact(device_tests).step);
+    return unit_step;
 }
 
 fn addGpuTests(
@@ -178,30 +228,22 @@ fn addGpuTests(
         .verbose = ptxas_verbose,
     });
 
-    const gemm_cubin = nv.addCubin(.{
-        .name = "gemm",
-        .root_source_file = b.path("tests/gemm.zig"),
-    });
-    b.step("sass-gemm", "Dump SASS for gemm test").dependOn(&gemm_cubin.addSassDump(b).step);
-
     const gemm_mod = b.createModule(.{
         .root_source_file = b.path("tests/gemm.zig"),
         .target = target,
         .optimize = optimize,
     });
     gemm_mod.addImport("cuda", cuda_mod);
-    gemm_cubin.embed(gemm_mod);
+    const gemm_cubin = nv.embedCubin(gemm_mod, .{
+        .name = "gemm",
+        .root_source_file = b.path("tests/gemm.zig"),
+    });
+    b.step("sass-gemm", "Dump SASS for gemm test").dependOn(&gemm_cubin.addSassDump(b).step);
 
     const gemm_tests = b.addTest(.{
         .name = "gemm-test",
         .root_module = gemm_mod,
     });
-
-    const gemm_tiled_cubin = nv.addCubin(.{
-        .name = "gemm_tiled",
-        .root_source_file = b.path("tests/gemm_tiled.zig"),
-    });
-    b.step("sass-gemm-tiled", "Dump SASS for gemm_tiled reference kernel").dependOn(&gemm_tiled_cubin.addSassDump(b).step);
 
     const gemm_tiled_mod = b.createModule(.{
         .root_source_file = b.path("tests/gemm_tiled.zig"),
@@ -209,7 +251,11 @@ fn addGpuTests(
         .optimize = optimize,
     });
     gemm_tiled_mod.addImport("cuda", cuda_mod);
-    gemm_tiled_cubin.embed(gemm_tiled_mod);
+    const gemm_tiled_cubin = nv.embedCubin(gemm_tiled_mod, .{
+        .name = "gemm_tiled",
+        .root_source_file = b.path("tests/gemm_tiled.zig"),
+    });
+    b.step("sass-gemm-tiled", "Dump SASS for gemm_tiled reference kernel").dependOn(&gemm_tiled_cubin.addSassDump(b).step);
 
     const gemm_tiled_tests = b.addTest(.{
         .name = "gemm-tiled-test",

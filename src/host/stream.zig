@@ -1,5 +1,5 @@
-const drv = @import("../driver.zig");
 const Context = @import("context.zig").Context;
+const drv = @import("driver.zig");
 
 const stream_non_blocking: c_uint = 1;
 const event_default: c_uint = 0;

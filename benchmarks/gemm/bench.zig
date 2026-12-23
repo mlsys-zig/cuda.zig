@@ -1,10 +1,11 @@
 const std = @import("std");
+
 const cuda = @import("cuda");
 const gemm_tiled = @import("gemm_tiled");
 
 const BenchState = struct {
-    ctx: cuda.driver.Context,
-    mod: cuda.driver.Module,
+    ctx: cuda.host.driver.Context,
+    mod: cuda.host.driver.Module,
     kernel: gemm_tiled.PreparedKernel,
 };
 
@@ -31,7 +32,7 @@ const BenchLifecycle = struct {
 
     lock: SpinLock = .{},
     // Stable storage for Driver so Context.driver pointer remains valid across Phase transitions.
-    driver: cuda.driver.Driver = undefined,
+    driver: cuda.host.driver.Driver = undefined,
     phase: Phase = .uninitialized,
 
     fn ensureReady(self: *BenchLifecycle) !BenchState {
@@ -39,7 +40,7 @@ const BenchLifecycle = struct {
         defer self.lock.unlock();
 
         if (self.phase == .uninitialized) {
-            self.driver = try cuda.driver.Driver.init();
+            self.driver = try cuda.host.driver.Driver.init();
             self.phase = .driver_ready;
         }
         const ctx = try self.driver.currentContext();
@@ -47,7 +48,7 @@ const BenchLifecycle = struct {
             .uninitialized => unreachable,
             .driver_ready => {
                 const cubin = @embedFile("gemm_tiled.cubin");
-                const mod = try cuda.driver.Module.loadCubin(ctx, cubin);
+                const mod = try cuda.host.driver.Module.loadCubin(ctx, cubin);
                 errdefer mod.unload(ctx);
                 const kernel = try gemm_tiled.PreparedKernel.init(ctx, mod);
                 const state: BenchState = .{
@@ -79,7 +80,7 @@ export fn cuda_zig_gemm_tn_f16(
     k: u32,
     raw_stream: ?*anyopaque,
 ) callconv(.c) c_int {
-    const stream = cuda.driver.Stream.fromRaw(raw_stream);
+    const stream = cuda.host.driver.Stream.fromRaw(raw_stream);
     const state = g_lifecycle.ensureReady() catch return -1;
     state.kernel.launch(state.ctx, stream, a_ptr, b_ptr, c_ptr, m, n, k) catch return -1;
     return 0;

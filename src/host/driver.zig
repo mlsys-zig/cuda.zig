@@ -1,14 +1,14 @@
 const std = @import("std");
-const log = std.log.scoped(.cuda);
 
-pub const Context = @import("driver/context.zig").Context;
-pub const DeviceSlice = @import("driver/memory.zig").DeviceSlice;
-pub const Dim3 = @import("driver/module.zig").Dim3;
-pub const Module = @import("driver/module.zig").Module;
-pub const Kernel = @import("driver/module.zig").Kernel;
-pub const LaunchConfig = @import("driver/module.zig").LaunchConfig;
-pub const Stream = @import("driver/stream.zig").Stream;
-pub const Event = @import("driver/stream.zig").Event;
+pub const Context = @import("context.zig").Context;
+pub const DeviceSlice = @import("memory.zig").DeviceSlice;
+pub const Event = @import("stream.zig").Event;
+pub const Kernel = @import("module.zig").Kernel;
+pub const LaunchConfig = @import("module.zig").LaunchConfig;
+pub const Module = @import("module.zig").Module;
+pub const Stream = @import("stream.zig").Stream;
+
+const log = std.log.scoped(.cuda);
 
 pub const CUdevice = c_int;
 pub const CUcontext = ?*anyopaque;
@@ -180,7 +180,7 @@ pub const Driver = struct {
             .launch_failed => Error.LaunchFailed,
             _ => {
                 log.err("unexpected CUDA error ({d}): {s} - {s}", .{
-                    @intFromEnum(res),
+                    @backingInt(res),
                     self.errorName(res) orelse "unknown",
                     self.errorString(res) orelse "no description",
                 });

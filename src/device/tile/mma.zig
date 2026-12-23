@@ -1,17 +1,11 @@
 const std = @import("std");
-const ptx = @import("../../ptx.zig");
-const int = @import("../int.zig");
-const composed_mod = @import("../composed_layout.zig");
-const tensor_mod = @import("../tensor.zig");
 
-const isIntType = int.isIntType;
-const isComposedLayout = composed_mod.isComposedLayout;
-const isTensorType = tensor_mod.isTensorType;
-
-fn InnerLayoutOf(comptime L: type) type {
-    if (isComposedLayout(L)) return L.InnerType;
-    return L;
-}
+const cute = @import("../../cute.zig");
+const isIntType = cute.traits.isInt;
+const isComposedLayout = cute.traits.isComposedLayout;
+const isTensorType = cute.traits.isTensor;
+const InnerLayoutOf = cute.traits.InnerLayout;
+const ptx = @import("../ptx.zig");
 
 /// Ampere `m16n8k16` FP32-accumulate MMA atom (`sm_80+`, `.f16` or `.bf16` inputs).
 pub fn SM80_16x8x16(comptime elem_type: ptx.mma.ElemType) type {

@@ -1,4 +1,4 @@
-const drv = @import("../driver.zig");
+const drv = @import("driver.zig");
 
 pub const Context = struct {
     driver: *const drv.Driver,

@@ -31,7 +31,7 @@ fn IntValType(comptime T: type) type {
 /// const tile = gA.localTile(.{ cute.Int(128){}, cute.Int(32){} }, .{ cta_m, cute.all });
 /// ```
 pub const All = struct {};
-pub const all: All = .{};
+pub const all = All{};
 
 pub fn isIntType(comptime T: type) bool {
     return switch (@typeInfo(T)) {

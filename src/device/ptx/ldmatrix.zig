@@ -27,8 +27,7 @@ pub fn load(
             asm volatile ("ldmatrix.sync.aligned.m8n8.x1" ++ trans_str ++ ".shared.b16 {%[r0]}, [%[addr]];"
                 : [r0] "=r" (r0),
                 : [addr] "r" (smem_addr),
-                : .{ .memory = true }
-            );
+                : .{ .memory = true });
             return .{r0};
         },
         .x2 => {
@@ -38,8 +37,7 @@ pub fn load(
                 : [r0] "=r" (r0),
                   [r1] "=r" (r1),
                 : [addr] "r" (smem_addr),
-                : .{ .memory = true }
-            );
+                : .{ .memory = true });
             return .{ r0, r1 };
         },
         .x4 => {
@@ -53,8 +51,7 @@ pub fn load(
                   [r2] "=r" (r2),
                   [r3] "=r" (r3),
                 : [addr] "r" (smem_addr),
-                : .{ .memory = true }
-            );
+                : .{ .memory = true });
             return .{ r0, r1, r2, r3 };
         },
     }

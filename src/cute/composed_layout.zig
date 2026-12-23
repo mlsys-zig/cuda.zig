@@ -1,12 +1,12 @@
 const std = @import("std");
-const int = @import("int.zig");
-const layout_mod = @import("layout.zig");
-const swizzle_mod = @import("swizzle.zig");
 
+const int = @import("int.zig");
 const Int = int.Int;
 const isIntType = int.isIntType;
 const isRuntimeUInt = int.isRuntimeUInt;
+const layout_mod = @import("layout.zig");
 const isLayoutType = layout_mod.isLayoutType;
+const swizzle_mod = @import("swizzle.zig");
 const isSwizzleType = swizzle_mod.isSwizzleType;
 
 const ComposedMarker = struct {};

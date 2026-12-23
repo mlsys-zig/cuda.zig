@@ -1,4 +1,5 @@
 const std = @import("std");
+
 const ptx = @import("../ptx.zig");
 
 pub const CacheOp = enum { cache_always, cache_global };
@@ -29,7 +30,7 @@ fn prefetchSuffix(comptime prefetch: Prefetch) []const u8 {
 pub fn copy16(
     comptime opts: Copy16Options,
     smem_addr: u32,
-    gmem_ptr: *const addrspace(.global) align(16) anyopaque,
+    gmem_ptr: *align(16) addrspace(.global) const anyopaque,
 ) void {
     ptx.requireSm(80);
     if (opts.prefetch != .none) ptx.requirePtx(74);
@@ -38,8 +39,7 @@ pub fn copy16(
         :
         : [dst] "r" (smem_addr),
           [src] "l" (@intFromPtr(gmem_ptr)),
-        : .{ .memory = true }
-    );
+        : .{ .memory = true });
 }
 
 /// Zero-fills `smem_addr` (`src_size = 0`) when `pred == false`.
@@ -48,7 +48,7 @@ pub fn copy16(
 pub fn copy16ZeroFill(
     comptime opts: Copy16Options,
     smem_addr: u32,
-    gmem_ptr: *const addrspace(.global) align(16) anyopaque,
+    gmem_ptr: *align(16) addrspace(.global) const anyopaque,
     pred: bool,
 ) void {
     ptx.requireSm(80);
@@ -60,8 +60,7 @@ pub fn copy16ZeroFill(
         : [dst] "r" (smem_addr),
           [src] "l" (@intFromPtr(gmem_ptr)),
           [sz] "r" (src_size),
-        : .{ .memory = true }
-    );
+        : .{ .memory = true });
 }
 
 pub fn commitGroup() void {

@@ -1,11 +1,12 @@
-const builtin = @import("builtin");
 const std = @import("std");
+const builtin = @import("builtin");
+
 const cuda = @import("cuda");
 
 pub const Params = extern struct {
-    a: cuda.GlobalConstPtr(f16),
-    b: cuda.GlobalConstPtr(f16),
-    c: cuda.GlobalPtr(f32),
+    a: cuda.abi.GlobalConstPtr(f16),
+    b: cuda.abi.GlobalConstPtr(f16),
+    c: cuda.abi.GlobalPtr(f32),
     smem_b_offset: u32,
     _pad: u32 = 0,
 };
@@ -16,7 +17,7 @@ const TileLayout = cuda.cute.StaticRowMajor(.{ 16, 16 });
 const TileSwizzle = cuda.cute.Swizzle(1, 3, 3);
 
 fn gemm16x16x16(p: Params) callconv(.kernel) void {
-    const ptx = cuda.ptx;
+    const ptx = cuda.device.ptx;
     const cute = cuda.cute;
 
     const lane = ptx.laneId();
@@ -74,7 +75,7 @@ comptime {
 }
 
 test "gemm 16x16x16" {
-    const drv = cuda.driver;
+    const drv = cuda.host.driver;
     const cubin align(64) = @embedFile("gemm.cubin");
 
     var driver = try drv.Driver.init();

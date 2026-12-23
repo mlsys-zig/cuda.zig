@@ -1,10 +1,8 @@
 const std = @import("std");
-const int = @import("int.zig");
-const layout_mod = @import("layout.zig");
-const swizzle_mod = @import("swizzle.zig");
+
 const composed_mod = @import("composed_layout.zig");
 const isComposedLayout = composed_mod.isComposedLayout;
-
+const int = @import("int.zig");
 const Int = int.Int;
 const All = int.All;
 const all = int.all;
@@ -14,8 +12,10 @@ const isTuple = int.isTuple;
 const isRuntimeUInt = int.isRuntimeUInt;
 const isScalarInt = int.isScalarInt;
 const isStaticType = int.isStaticType;
+const layout_mod = @import("layout.zig");
 const isLayoutType = layout_mod.isLayoutType;
 const Layout = layout_mod.Layout;
+const swizzle_mod = @import("swizzle.zig");
 
 fn MulType(comptime Idx: type, comptime A: type, comptime B: type) type {
     if (isIntType(A) and A.value == 0) return Int(0);
@@ -271,7 +271,6 @@ pub fn coalesce(l: anytype) CoalescePlan(@TypeOf(l)).Out {
 fn ceilDivComptime(comptime a: comptime_int, comptime b: comptime_int) comptime_int {
     return @divTrunc(a + b - 1, b);
 }
-
 
 /// Composes a single RHS leaf `(S_b, D_b)` against `FlatLhs = CoalesceXPlan(A).Out`
 /// using stride-only runtime evaluation (avoids materializing synthetic extended shapes).
@@ -575,7 +574,6 @@ pub fn compose(a: anytype, b: anytype) ComposePlan(@TypeOf(a), @TypeOf(b)).Out {
     return ComposePlan(@TypeOf(a), @TypeOf(b)).apply(a, b);
 }
 
-
 fn validateTilerNoComptimeIntOrAll(comptime T: type, comptime label: []const u8) void {
     if (T == comptime_int) {
         @compileError("raw comptime_int is not allowed in " ++ label ++ "; use Int(v){} for static or @as(u32, v) for dynamic");
@@ -631,7 +629,7 @@ fn FilterPlan(comptime L: type) type {
     return struct {
         const Out = Coal.Out;
         fn apply(l: L) Out {
-            const zeroed: ZeroedL = .{
+            const zeroed = ZeroedL{
                 .shape = evalFilterZerosShape(L.Shape, L.Stride, l.shape),
                 .stride = l.stride,
             };
@@ -901,7 +899,7 @@ fn LogicalDividePlan(comptime L: type, comptime Tiler: type) type {
             fn apply(l: L, tiler: Tiler) Out {
                 const coal_l = CoalL.apply(l);
                 const comp = Comp.apply(tiler, coal_l.shape);
-                const combined: Combined = .{
+                const combined = Combined{
                     .shape = .{ tiler.shape, comp.shape },
                     .stride = .{ tiler.stride, comp.stride },
                 };
@@ -1259,7 +1257,6 @@ pub fn localPartition(
 ) LocalPartitionPlan(@TypeOf(l), @TypeOf(thread_layout)).Out {
     return LocalPartitionPlan(@TypeOf(l), @TypeOf(thread_layout)).apply(l, thread_layout, tid);
 }
-
 
 fn UpcastTreePlan(comptime S: type, comptime D: type, comptime n: comptime_int) type {
     if (isTuple(S)) {
@@ -1781,7 +1778,6 @@ test "logicalDivide avoids u32 ceil overflow on maxInt(u32) extent" {
     const DivMax = logicalDivide(layout_mod.makeLayout(max32, Int(1){}), Int(2){});
     try std.testing.expectEqual(@as(u32, 0x8000_0000), DivMax.shape[1]);
     try std.testing.expect(@TypeOf(DivMax.stride[1]) == Int(2));
-
 }
 
 test "logicalDivide avoids u32 overflow when tiler running divisor reaches 2^32" {

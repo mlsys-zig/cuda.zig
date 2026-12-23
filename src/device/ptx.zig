@@ -1,5 +1,5 @@
-const builtin = @import("builtin");
 const std = @import("std");
+const builtin = @import("builtin");
 
 pub const cp_async = @import("ptx/cp_async.zig");
 pub const ldmatrix = @import("ptx/ldmatrix.zig");
@@ -167,12 +167,11 @@ pub fn syncWarp(mask: u32) void {
     asm volatile ("bar.warp.sync %[mask];"
         :
         : [mask] "r" (mask),
-        : .{ .memory = true }
-    );
+        : .{ .memory = true });
 }
 
 /// Uses `cvta.to.shared.u64` + `@truncate(u32)` as required under `.address_size 64`.
-pub fn smemAddr(ptr: *const addrspace(.shared) anyopaque) u32 {
+pub fn smemAddr(ptr: *addrspace(.shared) const anyopaque) u32 {
     const generic: *const anyopaque = @addrSpaceCast(ptr);
     const shared_u64 = asm ("cvta.to.shared.u64 %[out], %[in];"
         : [out] "=l" (-> u64),
@@ -194,7 +193,7 @@ pub fn cvtF16x2(lo: f32, hi: f32) u32 {
     );
 }
 
-pub fn loadShared128(ptr: *const addrspace(.shared) align(16) anyopaque) Vec128 {
+pub fn loadShared128(ptr: *align(16) addrspace(.shared) const anyopaque) Vec128 {
     const addr = smemAddr(ptr);
     var r0: u32 = undefined;
     var r1: u32 = undefined;
@@ -206,12 +205,11 @@ pub fn loadShared128(ptr: *const addrspace(.shared) align(16) anyopaque) Vec128 
           [r2] "=r" (r2),
           [r3] "=r" (r3),
         : [addr] "r" (addr),
-        : .{ .memory = true }
-    );
+        : .{ .memory = true });
     return .{ r0, r1, r2, r3 };
 }
 
-pub fn storeGlobal128(ptr: *addrspace(.global) align(16) anyopaque, v: Vec128) void {
+pub fn storeGlobal128(ptr: *align(16) addrspace(.global) anyopaque, v: Vec128) void {
     asm volatile ("st.global.v4.b32 [%[addr]], {%[v0], %[v1], %[v2], %[v3]};"
         :
         : [addr] "l" (@intFromPtr(ptr)),
@@ -219,6 +217,5 @@ pub fn storeGlobal128(ptr: *addrspace(.global) align(16) anyopaque, v: Vec128) v
           [v1] "r" (v[1]),
           [v2] "r" (v[2]),
           [v3] "r" (v[3]),
-        : .{ .memory = true }
-    );
+        : .{ .memory = true });
 }

@@ -1,17 +1,13 @@
 const std = @import("std");
-const drv = @import("../driver.zig");
+
+const abi = @import("../abi.zig");
 const Context = @import("context.zig").Context;
+const drv = @import("driver.zig");
 const Stream = @import("stream.zig").Stream;
 
-pub const Dim3 = struct {
-    x: u32 = 1,
-    y: u32 = 1,
-    z: u32 = 1,
-};
-
 pub const LaunchConfig = struct {
-    grid: Dim3,
-    block: Dim3,
+    grid: abi.Dim3,
+    block: abi.Dim3,
     shared_mem_bytes: u32 = 0,
 };
 
@@ -74,7 +70,7 @@ pub fn Kernel(comptime Params: type) type {
             try ctx.bindToThread();
             try ctx.driver.check(ctx.driver.vt.cuFuncSetAttribute(
                 self.raw,
-                @intFromEnum(FuncAttribute.max_dynamic_shared_size_bytes),
+                @backingInt(FuncAttribute.max_dynamic_shared_size_bytes),
                 val,
             ));
         }

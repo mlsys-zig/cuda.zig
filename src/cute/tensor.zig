@@ -1,13 +1,13 @@
 const std = @import("std");
-const int = @import("int.zig");
-const layout_mod = @import("layout.zig");
-const swizzle_mod = @import("swizzle.zig");
-const composed_mod = @import("composed_layout.zig");
-const algebra = @import("algebra.zig");
 
-const Int = int.Int;
-const isPlainLayout = layout_mod.isLayoutType;
+const algebra = @import("algebra.zig");
+const composed_mod = @import("composed_layout.zig");
 const isComposedLayout = composed_mod.isComposedLayout;
+const int = @import("int.zig");
+const Int = int.Int;
+const layout_mod = @import("layout.zig");
+const isPlainLayout = layout_mod.isLayoutType;
+const swizzle_mod = @import("swizzle.zig");
 
 const TensorMarker = struct {};
 
