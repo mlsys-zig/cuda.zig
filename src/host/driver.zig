@@ -101,7 +101,7 @@ pub const VTable = struct {
         c_uint,
         c_uint,
         CUstream,
-        ?[*]?*anyopaque,
+        ?[*]*anyopaque,
         ?[*]?*anyopaque,
     ) callconv(.c) Result,
     cuStreamCreate: *const fn (*CUstream, c_uint) callconv(.c) Result,

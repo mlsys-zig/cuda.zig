@@ -72,9 +72,9 @@ var g_lifecycle: BenchLifecycle = .{};
 /// C-ABI zero-copy entry point for PyTorch benchmarking on the active CUDA stream.
 /// Never destroys PyTorch's borrowed stream or context.
 export fn cuda_zig_gemm_tn_f16(
-    a_ptr: u64,
-    b_ptr: u64,
-    c_ptr: u64,
+    a_ptr: cuda.abi.GlobalConstPtr(f16),
+    b_ptr: cuda.abi.GlobalConstPtr(f16),
+    c_ptr: cuda.abi.GlobalPtr(f16),
     m: u32,
     n: u32,
     k: u32,

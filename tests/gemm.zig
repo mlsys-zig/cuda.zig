@@ -1,22 +1,26 @@
 const std = @import("std");
-const builtin = @import("builtin");
 
 const cuda = @import("cuda");
+
+const smem_bytes: u32 = 65536;
 
 pub const Params = extern struct {
     a: cuda.abi.GlobalConstPtr(f16),
     b: cuda.abi.GlobalConstPtr(f16),
     c: cuda.abi.GlobalPtr(f32),
     smem_b_offset: u32,
-    _pad: u32 = 0,
 };
+
+pub const GemmKernel = cuda.abi.kernel.Spec("gemm_16x16x16", Params, .{
+    .max_dynamic_smem_bytes = smem_bytes,
+});
 
 extern var dyn_smem: [0]u8 align(16) addrspace(.shared);
 
 const TileLayout = cuda.cute.StaticRowMajor(.{ 16, 16 });
 const TileSwizzle = cuda.cute.Swizzle(1, 3, 3);
 
-fn gemm16x16x16(p: Params) callconv(.kernel) void {
+fn gemm16x16x16(p: Params) void {
     const dev = cuda.device;
     const ptx = dev.ptx;
     const cute = cuda.cute;
@@ -24,9 +28,9 @@ fn gemm16x16x16(p: Params) callconv(.kernel) void {
     const lane = dev.warp.laneId();
     const smem_base: [*]addrspace(.shared) u8 = @ptrCast(&dyn_smem);
 
-    const gA = cute.makeTensor(p.a, TileLayout{});
-    const gB = cute.makeTensor(p.b, TileLayout{});
-    const gC = cute.makeTensor(p.c, TileLayout{});
+    const gA = cute.makeTensor(p.a.many(), TileLayout{});
+    const gB = cute.makeTensor(p.b.many(), TileLayout{});
+    const gC = cute.makeTensor(p.c.many(), TileLayout{});
 
     const sA_ptr = dev.block.sharedPtr(f16, smem_base, 0);
     const sB_ptr = dev.block.sharedPtr(f16, smem_base, p.smem_b_offset);
@@ -70,9 +74,7 @@ fn gemm16x16x16(p: Params) callconv(.kernel) void {
 }
 
 comptime {
-    if (builtin.cpu.arch == .nvptx64) {
-        @export(&gemm16x16x16, .{ .name = "gemm_16x16x16" });
-    }
+    GemmKernel.exportFn(gemm16x16x16);
 }
 
 test "gemm 16x16x16" {
@@ -88,8 +90,7 @@ test "gemm 16x16x16" {
     const mod = try drv.Module.loadCubin(ctx, cubin);
     defer mod.unload(ctx);
 
-    const kernel = try mod.getKernel(ctx, Params, "gemm_16x16x16");
-    try kernel.setMaxDynamicSharedBytes(ctx, 65536);
+    const kernel = try mod.getKernel(ctx, GemmKernel);
 
     const stream = try drv.Stream.init(ctx);
     defer stream.deinit(ctx);
@@ -126,10 +127,10 @@ test "gemm 16x16x16" {
     try kernel.launch(ctx, stream, .{
         .grid = .{ .x = 1 },
         .block = .{ .x = 32 },
-        .shared_mem_bytes = 65536,
+        .shared_mem_bytes = smem_bytes,
     }, .{
-        .a = d_a.ptr,
-        .b = d_b.ptr,
+        .a = d_a.constPtr(),
+        .b = d_b.constPtr(),
         .c = d_c.ptr,
         .smem_b_offset = 56 * 1024,
     });

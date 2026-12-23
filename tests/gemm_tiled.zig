@@ -1,5 +1,4 @@
 const std = @import("std");
-const builtin = @import("builtin");
 
 const cuda = @import("cuda");
 const cute = cuda.cute;
@@ -31,6 +30,10 @@ pub const Params = extern struct {
     raster_factor: u32,
 };
 
+pub const GemmTiledKernel = cuda.abi.kernel.Spec("gemm_tiled_tn", Params, .{
+    .max_dynamic_smem_bytes = smem_bytes,
+});
+
 fn ceilDiv(a: u32, b: u32) u32 {
     return a / b + @intFromBool(a % b != 0);
 }
@@ -54,25 +57,23 @@ pub const PreparedKernel = struct {
     raw: cuda.host.driver.Kernel(Params),
 
     pub fn init(ctx: cuda.host.driver.Context, mod: cuda.host.driver.Module) !PreparedKernel {
-        const raw = try mod.getKernel(ctx, Params, "gemm_tiled_tn");
-        try raw.setMaxDynamicSharedBytes(ctx, smem_bytes);
-        return .{ .raw = raw };
+        return .{ .raw = try mod.getKernel(ctx, GemmTiledKernel) };
     }
 
     pub fn launch(
         self: PreparedKernel,
         ctx: cuda.host.driver.Context,
         stream: cuda.host.driver.Stream,
-        a: u64,
-        b: u64,
-        c: u64,
+        a: cuda.abi.GlobalConstPtr(f16),
+        b: cuda.abi.GlobalConstPtr(f16),
+        c: cuda.abi.GlobalPtr(f16),
         m: u32,
         n: u32,
         k: u32,
     ) !void {
         if (m == 0 or n == 0) return;
-        if ((c & 15) != 0 or (n % 8) != 0) return error.UnsupportedAlignment;
-        if (k > 0 and ((a & 15) != 0 or (b & 15) != 0 or (k % 8) != 0)) return error.UnsupportedAlignment;
+        if (!c.isAligned(16) or (n % 8) != 0) return error.UnsupportedAlignment;
+        if (k > 0 and (!a.isAligned(16) or !b.isAligned(16) or (k % 8) != 0)) return error.UnsupportedAlignment;
 
         const grid_m = ceilDiv(m, BM);
         const grid_n = ceilDiv(n, BN);
@@ -162,7 +163,7 @@ fn SmemPipeline(comptime stages: u32) type {
     };
 }
 
-fn gemmTiledTn(p: Params) callconv(.kernel) void {
+fn gemmTiledTn(p: Params) void {
     const dev = cuda.device;
     comptime std.debug.assert(BK == 32);
     const k_vecs: comptime_int = BK / 8;
@@ -171,7 +172,7 @@ fn gemmTiledTn(p: Params) callconv(.kernel) void {
     const SmemB = cute.StaticLayout(.{ BN, BK, STAGES }, .{ BK, 1, BN * BK });
     const SmemC = cute.StaticRowMajor(.{ BM, BN });
 
-    const tile = cuda.device.tile;
+    const tile = dev.tile;
     const CopyAB = tile.GmemToSmemTiledCopy(
         .cache_global,
         .l2_128b,
@@ -187,7 +188,7 @@ fn gemmTiledTn(p: Params) callconv(.kernel) void {
     const valid_m: u32 = @min(BM, p.m - cta.m * BM);
     const valid_n: u32 = @min(BN, p.n - cta.n * BN);
 
-    const mC = cute.makeTensor(p.c, cute.makeLayout(.{ p.m, p.n }, .{ @as(u64, p.n), Int(1){} }));
+    const mC = cute.makeTensor(p.c.many(), cute.makeLayout(.{ p.m, p.n }, .{ @as(u64, p.n), Int(1){} }));
     const gC = mC.localTile(.{ Int(BM){}, Int(BN){} }, .{ cta.m, cta.n });
 
     const smem_base: [*]addrspace(.shared) u8 = @ptrCast(&dyn_smem);
@@ -197,8 +198,8 @@ fn gemmTiledTn(p: Params) callconv(.kernel) void {
     const k_tile_count: u32 = ceilDiv(p.k, BK);
     if (k_tile_count > 0) {
         // Construct input views only when `p.k > 0` to uphold positive-extents layout contract.
-        const mA = cute.makeTensor(p.a, cute.makeLayout(.{ p.m, p.k }, .{ @as(u64, p.k), Int(1){} }));
-        const mB = cute.makeTensor(p.b, cute.makeLayout(.{ p.n, p.k }, .{ @as(u64, p.k), Int(1){} }));
+        const mA = cute.makeTensor(p.a.many(), cute.makeLayout(.{ p.m, p.k }, .{ @as(u64, p.k), Int(1){} }));
+        const mB = cute.makeTensor(p.b.many(), cute.makeLayout(.{ p.n, p.k }, .{ @as(u64, p.k), Int(1){} }));
         const gA = mA.localTile(.{ Int(BM){}, Int(BK){} }, .{ cta.m, cute.all });
         const gB = mB.localTile(.{ Int(BN){}, Int(BK){} }, .{ cta.n, cute.all });
 
@@ -308,9 +309,7 @@ fn gemmTiledTn(p: Params) callconv(.kernel) void {
 }
 
 comptime {
-    if (builtin.cpu.arch == .nvptx64) {
-        @export(&gemmTiledTn, .{ .name = "gemm_tiled_tn" });
-    }
+    GemmTiledKernel.exportFn(gemmTiledTn);
 }
 
 const TestEnv = struct {
@@ -385,7 +384,7 @@ fn runGemmCase(
     if (b_len > 0) try d_b.subslice(0, b_len).copyFromHost(ctx, h_b[0..b_len]);
     if (c_len > 0) try d_c.subslice(0, c_len).copyFromHost(ctx, h_c[0..c_len]);
 
-    try kernel.launch(ctx, cuda.host.driver.Stream.default, d_a.ptr, d_b.ptr, d_c.ptr, m, n, k);
+    try kernel.launch(ctx, cuda.host.driver.Stream.default, d_a.constPtr(), d_b.constPtr(), d_c.ptr, m, n, k);
     try ctx.synchronize();
 
     if (c_len == 0) return;
@@ -479,22 +478,22 @@ test "gemm_tiled_tn rejects misaligned pointers and non-multiple-of-8 N/K" {
 
     try std.testing.expectError(
         error.UnsupportedAlignment,
-        env.kernel.launch(env.ctx, cuda.host.driver.Stream.default, misaligned.ptr, d_buf.ptr, d_buf.ptr, 128, 128, 32),
+        env.kernel.launch(env.ctx, cuda.host.driver.Stream.default, misaligned.constPtr(), d_buf.constPtr(), d_buf.ptr, 128, 128, 32),
     );
     try std.testing.expectError(
         error.UnsupportedAlignment,
-        env.kernel.launch(env.ctx, cuda.host.driver.Stream.default, d_buf.ptr, misaligned.ptr, d_buf.ptr, 128, 128, 32),
+        env.kernel.launch(env.ctx, cuda.host.driver.Stream.default, d_buf.constPtr(), misaligned.constPtr(), d_buf.ptr, 128, 128, 32),
     );
     try std.testing.expectError(
         error.UnsupportedAlignment,
-        env.kernel.launch(env.ctx, cuda.host.driver.Stream.default, d_buf.ptr, d_buf.ptr, misaligned.ptr, 128, 128, 32),
+        env.kernel.launch(env.ctx, cuda.host.driver.Stream.default, d_buf.constPtr(), d_buf.constPtr(), misaligned.ptr, 128, 128, 32),
     );
     try std.testing.expectError(
         error.UnsupportedAlignment,
-        env.kernel.launch(env.ctx, cuda.host.driver.Stream.default, d_buf.ptr, d_buf.ptr, d_buf.ptr, 128, 130, 32),
+        env.kernel.launch(env.ctx, cuda.host.driver.Stream.default, d_buf.constPtr(), d_buf.constPtr(), d_buf.ptr, 128, 130, 32),
     );
     try std.testing.expectError(
         error.UnsupportedAlignment,
-        env.kernel.launch(env.ctx, cuda.host.driver.Stream.default, d_buf.ptr, d_buf.ptr, d_buf.ptr, 128, 128, 30),
+        env.kernel.launch(env.ctx, cuda.host.driver.Stream.default, d_buf.constPtr(), d_buf.constPtr(), d_buf.ptr, 128, 128, 30),
     );
 }

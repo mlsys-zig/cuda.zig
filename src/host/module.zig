@@ -11,15 +11,15 @@ pub const LaunchConfig = struct {
     shared_mem_bytes: u32 = 0,
 };
 
-fn assertKernelParams(comptime P: type) void {
-    if (P == void) return;
-    const info = @typeInfo(P);
-    if (info != .@"struct" or info.@"struct".layout != .@"extern") {
-        @compileError("Kernel parameter type '" ++ @typeName(P) ++ "' must be `void` or an `extern struct`");
+fn assertKernelSpec(comptime Spec: type) void {
+    if (comptime !abi.kernel.isSpec(Spec)) {
+        @compileError("Module.getKernel expects a `cuda.abi.kernel.Spec(...)` type, got '" ++ @typeName(Spec) ++ "'");
     }
-    if (@sizeOf(P) == 0) {
-        @compileError("Kernel parameter struct '" ++ @typeName(P) ++ "' must be non-empty; use `void` for 0-argument kernels");
-    }
+}
+
+fn specParams(comptime Spec: type) type {
+    assertKernelSpec(Spec);
+    return Spec.Params;
 }
 
 pub const Module = struct {
@@ -42,14 +42,17 @@ pub const Module = struct {
     pub fn getKernel(
         self: Module,
         ctx: Context,
-        comptime Params: type,
-        name: [:0]const u8,
-    ) drv.Error!Kernel(Params) {
-        assertKernelParams(Params);
+        comptime Spec: type,
+    ) drv.Error!Kernel(specParams(Spec)) {
+        assertKernelSpec(Spec);
         try ctx.bindToThread();
         var raw_fn: drv.CUfunction = null;
-        try ctx.driver.check(ctx.driver.vt.cuModuleGetFunction(&raw_fn, self.raw, name.ptr));
-        return .{ .raw = raw_fn };
+        try ctx.driver.check(ctx.driver.vt.cuModuleGetFunction(&raw_fn, self.raw, Spec.name.ptr));
+        const kernel: Kernel(Spec.Params) = .{ .raw = raw_fn };
+        if (Spec.max_dynamic_smem_bytes) |smem| {
+            try kernel.setMaxDynamicSharedBytes(ctx, smem);
+        }
+        return kernel;
     }
 };
 
@@ -58,7 +61,7 @@ const FuncAttribute = enum(c_int) {
 };
 
 pub fn Kernel(comptime Params: type) type {
-    assertKernelParams(Params);
+    abi.kernel.assertParams(Params);
     return struct {
         const Self = @This();
 
@@ -99,7 +102,7 @@ pub fn Kernel(comptime Params: type) type {
                 ));
             } else {
                 var p = params;
-                var args = [_]?*anyopaque{@ptrCast(&p)};
+                var args = [1]*anyopaque{@ptrCast(&p)};
                 try ctx.driver.check(ctx.driver.vt.cuLaunchKernel(
                     self.raw,
                     cfg.grid.x,
