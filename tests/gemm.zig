@@ -108,12 +108,13 @@ test "gemm 16x16x16" {
         }
     }
 
-    const d_a = try cuda.host.DeviceSlice(f16).alloc(ctx, 256);
-    defer d_a.free(ctx);
-    const d_b = try cuda.host.DeviceSlice(f16).alloc(ctx, 256);
-    defer d_b.free(ctx);
-    const d_c = try cuda.host.DeviceSlice(f32).alloc(ctx, 256);
-    defer d_c.free(ctx);
+    const alloc = ctx.deviceAllocator();
+    const d_a = try alloc.alloc(f16, 256);
+    defer alloc.free(f16, d_a);
+    const d_b = try alloc.alloc(f16, 256);
+    defer alloc.free(f16, d_b);
+    const d_c = try alloc.alloc(f32, 256);
+    defer alloc.free(f32, d_c);
 
     try stream.copyHtoD(f16, d_a, &h_a);
     try stream.copyHtoD(f16, d_b, &h_b);
@@ -135,7 +136,7 @@ test "gemm 16x16x16" {
         .smem_b_offset = 56 * 1024,
     });
     try ev_end.record(stream);
-    try stream.copyDtoH(f32, &h_c, d_c);
+    try stream.copyDtoH(f32, &h_c, d_c.asConst());
     try stream.synchronize();
 
     const elapsed_ms = try cuda.host.Event.elapsedMs(ev_start, ev_end);

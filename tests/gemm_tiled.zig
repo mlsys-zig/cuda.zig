@@ -385,20 +385,20 @@ fn runGemmCase(
     // Pre-fill C with sentinel to ensure K=0 actually overwrites C with exact 0.
     @memset(h_c[0..c_len], @as(f16, 42.0));
 
-    const cur = env.guard.current;
-    const d_a = try cuda.host.DeviceSlice(f16).alloc(cur, @max(a_len, 8));
-    defer d_a.free(cur);
-    const d_b = try cuda.host.DeviceSlice(f16).alloc(cur, @max(b_len, 8));
-    defer d_b.free(cur);
-    const d_c = try cuda.host.DeviceSlice(f16).alloc(cur, @max(c_len, 8));
-    defer d_c.free(cur);
+    const dev_alloc = env.guard.current.deviceAllocator();
+    const d_a = try dev_alloc.alloc(f16, @max(a_len, 8));
+    defer dev_alloc.free(f16, d_a);
+    const d_b = try dev_alloc.alloc(f16, @max(b_len, 8));
+    defer dev_alloc.free(f16, d_b);
+    const d_c = try dev_alloc.alloc(f16, @max(c_len, 8));
+    defer dev_alloc.free(f16, d_c);
 
     if (a_len > 0) try env.stream.copyHtoD(f16, d_a.subslice(0, a_len), h_a[0..a_len]);
     if (b_len > 0) try env.stream.copyHtoD(f16, d_b.subslice(0, b_len), h_b[0..b_len]);
     if (c_len > 0) try env.stream.copyHtoD(f16, d_c.subslice(0, c_len), h_c[0..c_len]);
 
     try env.kernel.launch(env.stream, d_a.constPtr(), d_b.constPtr(), d_c.ptr, m, n, k);
-    if (c_len > 0) try env.stream.copyDtoH(f16, h_c[0..c_len], d_c.subslice(0, c_len));
+    if (c_len > 0) try env.stream.copyDtoH(f16, h_c[0..c_len], d_c.subslice(0, c_len).asConst());
     try env.stream.synchronize();
 
     if (c_len == 0) return;
@@ -479,9 +479,9 @@ test "gemm_tiled_tn degenerate K=0, M=0, N=0" {
 test "gemm_tiled_tn rejects misaligned pointers and non-multiple-of-8 N/K" {
     var env = try TestEnv.init();
     defer env.deinit();
-    const cur = env.guard.current;
-    const d_buf = try cuda.host.DeviceSlice(f16).alloc(cur, 128 * 128);
-    defer d_buf.free(cur);
+    const dev_alloc = env.guard.current.deviceAllocator();
+    const d_buf = try dev_alloc.alloc(f16, 128 * 128);
+    defer dev_alloc.free(f16, d_buf);
     const misaligned = d_buf.subslice(1, 128 * 128);
 
     try std.testing.expectError(

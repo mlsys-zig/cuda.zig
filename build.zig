@@ -237,6 +237,19 @@ fn addUnitTests(
         }),
     });
 
+    const host_test_mod = b.createModule(.{
+        .root_source_file = b.path("src/host.zig"),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+    });
+    host_test_mod.addImport("abi", abi_mod);
+    host_test_mod.addImport("cuda_c", cuda_c_mod);
+    const host_tests = b.addTest(.{
+        .name = "host-tests",
+        .root_module = host_test_mod,
+    });
+
     const device_test_mod = b.createModule(.{
         .root_source_file = b.path("src/device.zig"),
         .target = target,
@@ -253,6 +266,7 @@ fn addUnitTests(
     const unit_step = b.step("test-unit", "Run host unit tests");
     unit_step.dependOn(&b.addRunArtifact(abi_tests).step);
     unit_step.dependOn(&b.addRunArtifact(cute_tests).step);
+    unit_step.dependOn(&b.addRunArtifact(host_tests).step);
     unit_step.dependOn(&b.addRunArtifact(device_tests).step);
     return unit_step;
 }

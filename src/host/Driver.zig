@@ -5,6 +5,13 @@ pub const c = @import("cuda_c");
 const Driver = @This();
 
 const log = std.log.scoped(.cuda);
+
+comptime {
+    if (@sizeOf(c.CUdeviceptr) != @sizeOf(u64) or @alignOf(c.CUdeviceptr) != @alignOf(u64)) {
+        @compileError("CUdeviceptr must match u64 layout");
+    }
+}
+
 pub const Error = error{
     LengthMismatch,
     InvalidValue,

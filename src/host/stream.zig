@@ -1,4 +1,9 @@
+const std = @import("std");
+
+const cu_mem_async_vtable = @import("allocator.zig").cu_mem_async_vtable;
 const CurrentContext = @import("context.zig").CurrentContext;
+const DeviceAllocator = @import("allocator.zig").DeviceAllocator;
+const DeviceConstSlice = @import("memory.zig").DeviceConstSlice;
 const DeviceSlice = @import("memory.zig").DeviceSlice;
 const Driver = @import("Driver.zig");
 const c = Driver.c;
@@ -25,6 +30,16 @@ pub const Stream = struct {
         _ = c.cuStreamDestroy(self.raw);
     }
 
+    /// Stream-ordered device allocator backed by `cuMemAllocAsync` / `cuMemFreeAsync`.
+    /// Requires a non-default stream; allocations and frees are ordered on this stream.
+    pub fn allocator(self: Stream) DeviceAllocator {
+        std.debug.assert(self.raw != null);
+        return .{
+            .ptr = @ptrCast(self.raw.?),
+            .vtable = &cu_mem_async_vtable,
+        };
+    }
+
     pub fn synchronize(self: Stream) Driver.Error!void {
         try Driver.check(c.cuStreamSynchronize(self.raw));
     }
@@ -35,13 +50,13 @@ pub const Stream = struct {
         try Driver.check(c.cuMemcpyHtoDAsync(dst.ptr.raw(), src.ptr, dst.byteSize(), self.raw));
     }
 
-    pub fn copyDtoH(self: Stream, comptime T: type, dst: []T, src: DeviceSlice(T)) Driver.Error!void {
+    pub fn copyDtoH(self: Stream, comptime T: type, dst: []T, src: DeviceConstSlice(T)) Driver.Error!void {
         if (dst.len != src.len) return Driver.Error.LengthMismatch;
         if (dst.len == 0) return;
         try Driver.check(c.cuMemcpyDtoHAsync(dst.ptr, src.ptr.raw(), src.byteSize(), self.raw));
     }
 
-    pub fn copyDtoD(self: Stream, comptime T: type, dst: DeviceSlice(T), src: DeviceSlice(T)) Driver.Error!void {
+    pub fn copyDtoD(self: Stream, comptime T: type, dst: DeviceSlice(T), src: DeviceConstSlice(T)) Driver.Error!void {
         if (dst.len != src.len) return Driver.Error.LengthMismatch;
         if (dst.len == 0) return;
         try Driver.check(c.cuMemcpyDtoDAsync(dst.ptr.raw(), src.ptr.raw(), dst.byteSize(), self.raw));

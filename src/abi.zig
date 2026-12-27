@@ -20,6 +20,7 @@ pub fn isGlobalPtr(comptime T: type) bool {
     };
 }
 
+/// Mirrors `[*]T` in CUDA device global memory across the host/device ABI boundary.
 pub fn GlobalPtr(comptime T: type) type {
     return extern struct {
         const Self = @This();
@@ -27,6 +28,8 @@ pub fn GlobalPtr(comptime T: type) type {
         pub const Child = T;
 
         addr: u64 = 0,
+
+        pub const nullptr = Self{ .addr = 0 };
 
         pub fn fromRaw(addr: u64) Self {
             return .{ .addr = addr };
@@ -67,6 +70,7 @@ pub fn GlobalPtr(comptime T: type) type {
     };
 }
 
+/// Mirrors `[*]const T` in CUDA device global memory across the host/device ABI boundary.
 pub fn GlobalConstPtr(comptime T: type) type {
     return extern struct {
         const Self = @This();
@@ -74,6 +78,8 @@ pub fn GlobalConstPtr(comptime T: type) type {
         pub const Child = T;
 
         addr: u64 = 0,
+
+        pub const nullptr = Self{ .addr = 0 };
 
         pub fn fromRaw(addr: u64) Self {
             return .{ .addr = addr };

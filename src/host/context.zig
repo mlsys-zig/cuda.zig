@@ -1,5 +1,6 @@
 const std = @import("std");
 
+const allocator = @import("allocator.zig");
 const Driver = @import("Driver.zig");
 const c = Driver.c;
 
@@ -10,6 +11,22 @@ const RawContext = @typeInfo(c.CUcontext).optional.child;
 pub const CurrentContext = struct {
     pub fn synchronize(_: CurrentContext) Driver.Error!void {
         try Driver.check(c.cuCtxSynchronize());
+    }
+
+    /// Synchronous device allocator backed by `cuMemAlloc` / `cuMemFree` on this context.
+    pub fn deviceAllocator(_: CurrentContext) allocator.DeviceAllocator {
+        return .{
+            .ptr = undefined,
+            .vtable = &allocator.cu_mem_vtable,
+        };
+    }
+
+    /// Page-locked host allocator backed by `cuMemAllocHost` / `cuMemFreeHost` on this context.
+    pub fn pinnedAllocator(_: CurrentContext) std.mem.Allocator {
+        return .{
+            .ptr = undefined,
+            .vtable = &allocator.pinned_vtable,
+        };
     }
 };
 
