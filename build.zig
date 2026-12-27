@@ -322,6 +322,17 @@ fn addGpuTests(
         .root_module = gemm_tiled_mod,
     });
 
+    const runtime_mod = b.createModule(.{
+        .root_source_file = b.path("tests/runtime.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    runtime_mod.addImport("cuda", cuda_mod);
+    const runtime_tests = b.addTest(.{
+        .name = "runtime-test",
+        .root_module = runtime_mod,
+    });
+
     const bench_mod = b.createModule(.{
         .root_source_file = b.path("benchmarks/gemm/bench.zig"),
         .target = target,
@@ -340,6 +351,7 @@ fn addGpuTests(
     b.step("bench-gemm", "Build libgemm_bench.so for PyTorch cuBLAS benchmark").dependOn(&install_bench.step);
 
     const gpu_step = b.step("test-gpu", "Run GPU tests");
+    gpu_step.dependOn(&b.addRunArtifact(runtime_tests).step);
     gpu_step.dependOn(&b.addRunArtifact(gemm_tests).step);
     gpu_step.dependOn(&b.addRunArtifact(gemm_tiled_tests).step);
     return gpu_step;
