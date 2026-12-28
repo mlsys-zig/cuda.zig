@@ -23,6 +23,9 @@ pub const StaticColMajor = layout.StaticColMajor;
 pub const makeLayout = layout.makeLayout;
 pub const makeRowMajor = layout.makeRowMajor;
 pub const makeColMajor = layout.makeColMajor;
+const smem = @import("cute/smem.zig");
+pub const SmemAllocator = smem.SmemAllocator;
+pub const SmemSlot = smem.SmemSlot;
 const swizzle = @import("cute/swizzle.zig");
 pub const Swizzle = swizzle.Swizzle;
 const tensor = @import("cute/tensor.zig");
@@ -45,6 +48,7 @@ test {
     _ = layout;
     _ = algebra;
     _ = swizzle;
+    _ = smem;
     _ = composed_layout;
     _ = tensor;
 }
