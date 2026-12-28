@@ -308,7 +308,7 @@ fn gemmTiledTn(p: Params) void {
 }
 
 comptime {
-    GemmTiledKernel.exportFn(gemmTiledTn);
+    cuda.device.target.exportKernel(GemmTiledKernel, gemmTiledTn);
 }
 
 const TestEnv = struct {

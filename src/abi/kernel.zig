@@ -1,5 +1,4 @@
 const std = @import("std");
-const builtin = @import("builtin");
 
 const abi = @import("../abi.zig");
 
@@ -217,35 +216,6 @@ pub fn Spec(
         pub const name: [:0]const u8 = kernel_name;
         pub const Params = ParamsType;
         pub const max_dynamic_smem_bytes: ?u32 = opts.max_dynamic_smem_bytes;
-
-        /// Exports a plain `fn (Params) void` as a `callconv(.kernel)` symbol on `nvptx64`
-        /// and validates its signature on host.
-        pub fn exportFn(comptime user_fn: anytype) void {
-            const expected = if (Params == void) fn () void else fn (Params) void;
-            if (@TypeOf(user_fn) != expected) {
-                @compileError(std.fmt.comptimePrint(
-                    "Kernel '{s}' has signature '{s}', expected '{s}'",
-                    .{ name, @typeName(@TypeOf(user_fn)), @typeName(expected) },
-                ));
-            }
-            // `callconv(.kernel)` is only valid on GPU targets (`nvptx64`).
-            if (builtin.cpu.arch != .nvptx64) return;
-            if (Params == void) {
-                const Entry = struct {
-                    fn entry() callconv(.kernel) void {
-                        @call(.always_inline, user_fn, .{});
-                    }
-                };
-                @export(&Entry.entry, .{ .name = name });
-            } else {
-                const Entry = struct {
-                    fn entry(params: Params) callconv(.kernel) void {
-                        @call(.always_inline, user_fn, .{params});
-                    }
-                };
-                @export(&Entry.entry, .{ .name = name });
-            }
-        }
     };
 }
 
@@ -328,31 +298,6 @@ test "assertParams rejects empty structs, zero-length arrays, and oversized para
     try std.testing.expect((comptime checkParams(Empty)) != null);
     try std.testing.expect((comptime checkParams(TooLarge)) != null);
     try std.testing.expect((comptime checkFieldType([0]u32, "zarr")) != null);
-}
-
-test "Spec.exportFn validates kernel signature on host without analyzing device body" {
-    const P = extern struct {
-        a: abi.GlobalConstPtr(f16),
-        b: abi.GlobalPtr(f32),
-        n: u32,
-    };
-    const MySpec = Spec("test_gemm", P, .{ .max_dynamic_smem_bytes = 65536 });
-    const VoidSpec = Spec("test_void", void, .{});
-
-    const Dummy = struct {
-        fn kernel(p: P) void {
-            _ = p;
-            @compileError("device body must not be analyzed on host");
-        }
-        fn voidKernel() void {
-            @compileError("device body must not be analyzed on host");
-        }
-    };
-
-    comptime {
-        MySpec.exportFn(Dummy.kernel);
-        VoidSpec.exportFn(Dummy.voidKernel);
-    }
 }
 
 test "isSpec rejects non-Spec and forged marker types" {

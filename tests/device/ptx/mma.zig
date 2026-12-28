@@ -74,7 +74,7 @@ fn gemm16x16x16(p: Gemm16Params) void {
 }
 
 comptime {
-    Gemm16Kernel.exportFn(gemm16x16x16);
+    cuda.device.target.exportKernel(Gemm16Kernel, gemm16x16x16);
 }
 
 test "ptx.mma f16 16x16x16 with cp_async and ldmatrix matches f32 reference" {

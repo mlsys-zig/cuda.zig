@@ -1,6 +1,8 @@
 const std = @import("std");
 const builtin = @import("builtin");
 
+const abi = @import("abi");
+
 const SmInfo = struct {
     sm: u32,
     arch_specific: bool,
@@ -132,6 +134,62 @@ pub fn requireArchSpecific(comptime required_sm: u32) void {
     }
 }
 
+fn validateKernelFn(comptime Spec: type, comptime user_fn: anytype) void {
+    if (!abi.kernel.isSpec(Spec)) {
+        @compileError("target.exportKernel expects a `cuda.abi.kernel.Spec(...)` type, got '" ++ @typeName(Spec) ++ "'");
+    }
+    const expected = if (Spec.Params == void) fn () void else fn (Spec.Params) void;
+    if (@TypeOf(user_fn) != expected) {
+        @compileError(std.fmt.comptimePrint(
+            "Kernel '{s}' has signature '{s}', expected '{s}'",
+            .{ Spec.name, @typeName(@TypeOf(user_fn)), @typeName(expected) },
+        ));
+    }
+}
+
+fn emitKernelExport(comptime Spec: type, comptime user_fn: anytype) void {
+    if (Spec.Params == void) {
+        const Entry = struct {
+            fn entry() callconv(.kernel) void {
+                @call(.always_inline, user_fn, .{});
+            }
+        };
+        @export(&Entry.entry, .{ .name = Spec.name });
+    } else {
+        const Entry = struct {
+            fn entry(params: Spec.Params) callconv(.kernel) void {
+                @call(.always_inline, user_fn, .{params});
+            }
+        };
+        @export(&Entry.entry, .{ .name = Spec.name });
+    }
+}
+
+/// Validates `user_fn` against `Spec` on all targets and exports it as a `callconv(.kernel)` symbol on `nvptx64`.
+pub fn exportKernel(comptime Spec: type, comptime user_fn: anytype) void {
+    comptime {
+        validateKernelFn(Spec, user_fn);
+        if (builtin.cpu.arch != .nvptx64) return;
+        emitKernelExport(Spec, user_fn);
+    }
+}
+
+/// Validates `user_fn` against `Spec` on all targets and exports it on `nvptx64` only when `check(axis, op, ver)` holds.
+pub fn exportKernelWhen(
+    comptime Spec: type,
+    comptime user_fn: anytype,
+    comptime axis: Axis,
+    comptime op: std.math.CompareOperator,
+    comptime ver: u32,
+) void {
+    comptime {
+        validateKernelFn(Spec, user_fn);
+        if (builtin.cpu.arch != .nvptx64) return;
+        if (!check(axis, op, ver)) return;
+        emitKernelExport(Spec, user_fn);
+    }
+}
+
 test "parseSmModel parses baseline, arch-specific, and family-specific models" {
     try std.testing.expectEqual(SmInfo{ .sm = 80, .arch_specific = false }, parseSmModel("sm_80").?);
     try std.testing.expectEqual(SmInfo{ .sm = 86, .arch_specific = false }, parseSmModel("sm_86").?);
@@ -159,4 +217,30 @@ test "checkTarget evaluates sm and ptx comparisons and null ptx" {
     try std.testing.expect(!checkTarget(86, 70, .ptx, .gte, 74));
     try std.testing.expect(!checkTarget(86, null, .ptx, .gte, 74));
     try std.testing.expect(!checkTarget(86, null, .ptx, .lt, 90));
+}
+
+test "exportKernel and exportKernelWhen validate signatures on host without analyzing device body" {
+    const P = extern struct {
+        a: abi.GlobalConstPtr(f16),
+        b: abi.GlobalPtr(f32),
+        n: u32,
+    };
+    const MySpec = abi.kernel.Spec("test_gemm", P, .{ .max_dynamic_smem_bytes = 65536 });
+    const VoidSpec = abi.kernel.Spec("test_void", void, .{});
+
+    const Dummy = struct {
+        fn kernel(p: P) void {
+            _ = p;
+            @compileError("device body must not be analyzed on host");
+        }
+        fn voidKernel() void {
+            @compileError("device body must not be analyzed on host");
+        }
+    };
+
+    comptime {
+        exportKernel(MySpec, Dummy.kernel);
+        exportKernel(VoidSpec, Dummy.voidKernel);
+        exportKernelWhen(MySpec, Dummy.kernel, .sm, .gte, 89);
+    }
 }
