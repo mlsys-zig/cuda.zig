@@ -288,40 +288,6 @@ fn addGpuTests(
         .verbose = ptxas_verbose,
     });
 
-    const gemm_mod = b.createModule(.{
-        .root_source_file = b.path("tests/gemm.zig"),
-        .target = target,
-        .optimize = optimize,
-    });
-    gemm_mod.addImport("cuda", cuda_mod);
-    const gemm_cubin = nv.embedCubin(gemm_mod, .{
-        .name = "gemm",
-        .root_source_file = b.path("tests/gemm.zig"),
-    });
-    b.step("sass-gemm", "Dump SASS for gemm test").dependOn(&gemm_cubin.addSassDump(b).step);
-
-    const gemm_tests = b.addTest(.{
-        .name = "gemm-test",
-        .root_module = gemm_mod,
-    });
-
-    const gemm_tiled_mod = b.createModule(.{
-        .root_source_file = b.path("tests/gemm_tiled.zig"),
-        .target = target,
-        .optimize = optimize,
-    });
-    gemm_tiled_mod.addImport("cuda", cuda_mod);
-    const gemm_tiled_cubin = nv.embedCubin(gemm_tiled_mod, .{
-        .name = "gemm_tiled",
-        .root_source_file = b.path("tests/gemm_tiled.zig"),
-    });
-    b.step("sass-gemm-tiled", "Dump SASS for gemm_tiled reference kernel").dependOn(&gemm_tiled_cubin.addSassDump(b).step);
-
-    const gemm_tiled_tests = b.addTest(.{
-        .name = "gemm-tiled-test",
-        .root_module = gemm_tiled_mod,
-    });
-
     const runtime_mod = b.createModule(.{
         .root_source_file = b.path("tests/runtime.zig"),
         .target = target,
@@ -333,26 +299,25 @@ fn addGpuTests(
         .root_module = runtime_mod,
     });
 
-    const bench_mod = b.createModule(.{
-        .root_source_file = b.path("benchmarks/gemm/bench.zig"),
+    const device_mod = b.createModule(.{
+        .root_source_file = b.path("tests/device.zig"),
         .target = target,
-        .optimize = .ReleaseFast,
+        .optimize = optimize,
     });
-    bench_mod.addImport("cuda", cuda_mod);
-    bench_mod.addImport("gemm_tiled", gemm_tiled_mod);
-    gemm_tiled_cubin.embed(bench_mod);
+    device_mod.addImport("cuda", cuda_mod);
+    const device_cubin = nv.embedCubin(device_mod, .{
+        .name = "device",
+        .root_source_file = b.path("tests/device.zig"),
+    });
+    b.step("sass-device", "Dump SASS for device tests").dependOn(&device_cubin.addSassDump(b).step);
 
-    const bench_lib = b.addLibrary(.{
-        .name = "gemm_bench",
-        .linkage = .dynamic,
-        .root_module = bench_mod,
+    const device_gpu_tests = b.addTest(.{
+        .name = "device-gpu-test",
+        .root_module = device_mod,
     });
-    const install_bench = b.addInstallArtifact(bench_lib, .{});
-    b.step("bench-gemm", "Build libgemm_bench.so for PyTorch cuBLAS benchmark").dependOn(&install_bench.step);
 
     const gpu_step = b.step("test-gpu", "Run GPU tests");
     gpu_step.dependOn(&b.addRunArtifact(runtime_tests).step);
-    gpu_step.dependOn(&b.addRunArtifact(gemm_tests).step);
-    gpu_step.dependOn(&b.addRunArtifact(gemm_tiled_tests).step);
+    gpu_step.dependOn(&b.addRunArtifact(device_gpu_tests).step);
     return gpu_step;
 }

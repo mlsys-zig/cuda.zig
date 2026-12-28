@@ -325,7 +325,7 @@ const TestEnv = struct {
         const guard = try primary.enter();
         errdefer guard.exit();
         const ctx = guard.current;
-        const mod = try cuda.host.Module.loadCubin(ctx, @embedFile("gemm_tiled.cubin"));
+        const mod = try cuda.host.Module.loadCubin(ctx, @embedFile("device.cubin"));
         errdefer mod.unload(ctx);
         const stream = try cuda.host.Stream.init(ctx);
         errdefer stream.deinit(ctx);

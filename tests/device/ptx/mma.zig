@@ -4,14 +4,14 @@ const cuda = @import("cuda");
 
 const smem_bytes: u32 = 65536;
 
-pub const Params = extern struct {
+const Gemm16Params = extern struct {
     a: cuda.abi.GlobalConstPtr(f16),
     b: cuda.abi.GlobalConstPtr(f16),
     c: cuda.abi.GlobalPtr(f32),
     smem_b_offset: u32,
 };
 
-pub const GemmKernel = cuda.abi.kernel.Spec("gemm_16x16x16", Params, .{
+const Gemm16Kernel = cuda.abi.kernel.Spec("gemm_16x16x16", Gemm16Params, .{
     .max_dynamic_smem_bytes = smem_bytes,
 });
 
@@ -20,7 +20,7 @@ extern var dyn_smem: [0]u8 align(16) addrspace(.shared);
 const TileLayout = cuda.cute.StaticRowMajor(.{ 16, 16 });
 const TileSwizzle = cuda.cute.Swizzle(1, 3, 3);
 
-fn gemm16x16x16(p: Params) void {
+fn gemm16x16x16(p: Gemm16Params) void {
     const dev = cuda.device;
     const ptx = cuda.device.ptx;
     const cute = cuda.cute;
@@ -74,11 +74,11 @@ fn gemm16x16x16(p: Params) void {
 }
 
 comptime {
-    GemmKernel.exportFn(gemm16x16x16);
+    Gemm16Kernel.exportFn(gemm16x16x16);
 }
 
-test "gemm 16x16x16" {
-    const cubin align(64) = @embedFile("gemm.cubin");
+test "ptx.mma f16 16x16x16 with cp_async and ldmatrix matches f32 reference" {
+    const cubin align(64) = @embedFile("device.cubin");
 
     const drv = try cuda.host.Driver.init();
     var primary = try cuda.host.Context.init(drv, 0);
@@ -90,8 +90,7 @@ test "gemm 16x16x16" {
     const mod = try cuda.host.Module.loadCubin(ctx, cubin);
     defer mod.unload(ctx);
 
-    const kernel = try mod.getKernel(GemmKernel);
-
+    const kernel = try mod.getKernel(Gemm16Kernel);
     const stream = try cuda.host.Stream.init(ctx);
     defer stream.deinit(ctx);
 
