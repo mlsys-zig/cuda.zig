@@ -1,6 +1,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 
+pub const dtype = @import("abi/dtype.zig");
 pub const kernel = @import("abi/kernel.zig");
 
 pub const Dim3 = struct {
@@ -145,4 +146,5 @@ test "isGlobalPtr rejects non-GlobalPtr and forged marker types" {
 
 test {
     _ = kernel;
+    _ = dtype;
 }

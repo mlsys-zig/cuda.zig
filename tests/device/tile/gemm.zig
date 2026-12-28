@@ -178,7 +178,7 @@ fn gemmTiledTn(p: Params) void {
         cute.StaticRowMajor(.{ NUM_THREADS / k_vecs, k_vecs }),
         8,
     );
-    const MmaC = tile.TiledMma(tile.SM80_16x8x16(.f16), WARP_M, WARP_N, BM, BN);
+    const MmaC = tile.TiledMma(tile.SM80_16x8x16(f16), WARP_M, WARP_N, BM, BN);
 
     const tid: u32 = dev.thread.idX();
     const cta = ctaSwizzle(dev.block.idX(), dev.block.idY(), p.raster_factor);

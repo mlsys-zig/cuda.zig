@@ -1,29 +1,25 @@
+const abi = @import("abi");
+
 const target = @import("../target.zig");
 
-pub const ElemType = enum {
-    f16,
-    bf16,
-
-    fn ptxTag(comptime self: ElemType) []const u8 {
-        return switch (self) {
-            .f16 => "f16",
-            .bf16 => "bf16",
-        };
-    }
-};
+fn ptxTag(comptime T: type) []const u8 {
+    if (T == f16) return "f16";
+    if (T == abi.dtype.Bf16) return "bf16";
+    @compileError("mma.m16n8k16 unsupported element type '" ++ @typeName(T) ++ "' (expected f16 or Bf16)");
+}
 
 pub fn m16n8k16(
-    comptime a_type: ElemType,
-    comptime b_type: ElemType,
+    comptime A: type,
+    comptime B: type,
     a: [4]u32,
     b: [2]u32,
     c: @Vector(4, f32),
 ) @Vector(4, f32) {
     target.require(.sm, .gte, 80);
-    if (a_type != b_type) {
-        @compileError("mma.m16n8k16 requires a_type == b_type on Ampere (.f16.f16 or .bf16.bf16)");
+    if (A != B) {
+        @compileError("mma.m16n8k16 requires A == B on Ampere (f16 or Bf16)");
     }
-    const inst = comptime "mma.sync.aligned.m16n8k16.row.col.f32." ++ a_type.ptxTag() ++ "." ++ b_type.ptxTag() ++ ".f32" ++
+    const inst = comptime "mma.sync.aligned.m16n8k16.row.col.f32." ++ ptxTag(A) ++ "." ++ ptxTag(B) ++ ".f32" ++
         " {%[d0], %[d1], %[d2], %[d3]}, {%[a0], %[a1], %[a2], %[a3]}, {%[b0], %[b1]}, {%[c0], %[c1], %[c2], %[c3]};";
     var d0: f32 = undefined;
     var d1: f32 = undefined;
