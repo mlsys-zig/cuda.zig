@@ -4,11 +4,10 @@ const cuda = @import("cuda");
 const SmemAllocator = cuda.cute.SmemAllocator;
 const block = cuda.device.block;
 const thread = cuda.device.thread;
+const math = cuda.device.ptx.math;
 const reduce = cuda.device.tile.reduce;
 
 extern var dyn_smem: [0]u8 align(16) addrspace(.shared);
-
-extern fn @"llvm.nvvm.ex2.approx.ftz.f"(f32) callconv(.c) f32;
 
 const OnlineSoftmax = extern struct {
     max: f32,
@@ -16,8 +15,8 @@ const OnlineSoftmax = extern struct {
 
     fn combine(a: OnlineSoftmax, b: OnlineSoftmax) OnlineSoftmax {
         const m = @max(a.max, b.max);
-        const sa = a.sum * @"llvm.nvvm.ex2.approx.ftz.f"(a.max - m);
-        const sb = b.sum * @"llvm.nvvm.ex2.approx.ftz.f"(b.max - m);
+        const sa = a.sum * math.exp2(a.max - m);
+        const sb = b.sum * math.exp2(b.max - m);
         return .{ .max = m, .sum = sa + sb };
     }
 };
