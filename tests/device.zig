@@ -1,4 +1,5 @@
 comptime {
+    _ = @import("device/ptx/atomic.zig");
     _ = @import("device/ptx/cvt.zig");
     _ = @import("device/ptx/math.zig");
     _ = @import("device/ptx/mma.zig");
@@ -9,6 +10,7 @@ comptime {
 }
 
 test {
+    _ = @import("device/ptx/atomic.zig");
     _ = @import("device/ptx/cvt.zig");
     _ = @import("device/ptx/math.zig");
     _ = @import("device/ptx/mma.zig");
