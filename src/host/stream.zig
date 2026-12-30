@@ -60,6 +60,18 @@ pub const Stream = struct {
         try Driver.check(c.cuMemcpyDtoDAsync(dst.ptr.raw(), src.ptr.raw(), dst.byteSize(), self.raw));
     }
 
+    /// Fills `dst` with `value` asynchronously on this stream.
+    /// Supports 1-, 2-, and 4-byte element types; zero-length slices are a no-op.
+    pub fn memset(self: Stream, comptime T: type, dst: DeviceSlice(T), value: T) Driver.Error!void {
+        if (dst.len == 0) return;
+        switch (@sizeOf(T)) {
+            1 => try Driver.check(c.cuMemsetD8Async(dst.ptr.raw(), @bitCast(value), dst.len, self.raw)),
+            2 => try Driver.check(c.cuMemsetD16Async(dst.ptr.raw(), @bitCast(value), dst.len, self.raw)),
+            4 => try Driver.check(c.cuMemsetD32Async(dst.ptr.raw(), @bitCast(value), dst.len, self.raw)),
+            else => @compileError("Stream.memset only supports 1-, 2-, and 4-byte types, got " ++ @typeName(T)),
+        }
+    }
+
     pub fn waitEvent(self: Stream, event: Event) Driver.Error!void {
         try Driver.check(c.cuStreamWaitEvent(self.raw, event.raw, 0));
     }
