@@ -1,5 +1,6 @@
 comptime {
     _ = @import("runtime/module.zig");
+    _ = @import("runtime/graph.zig");
 }
 
 test {
@@ -9,4 +10,5 @@ test {
     _ = @import("runtime/stream.zig");
     _ = @import("runtime/event.zig");
     _ = @import("runtime/module.zig");
+    _ = @import("runtime/graph.zig");
 }
