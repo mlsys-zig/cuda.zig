@@ -4,7 +4,8 @@ const cuda = @import("cuda");
 
 test "PinnedAllocator accepts up to 256-byte alignment and rejects 512-byte alignment" {
     const drv = try cuda.host.Driver.init();
-    var primary = try cuda.host.Context.init(drv, 0);
+    const dev = try cuda.host.Device.init(drv, 0);
+    var primary = try cuda.host.Context.init(dev);
     defer primary.deinit();
     const guard = try primary.enter();
     defer guard.exit();
@@ -22,7 +23,8 @@ test "PinnedAllocator accepts up to 256-byte alignment and rejects 512-byte alig
 
 test "Stream.allocator performs stream-ordered alloc, transfer, and free" {
     const drv = try cuda.host.Driver.init();
-    var primary = try cuda.host.Context.init(drv, 0);
+    const dev = try cuda.host.Device.init(drv, 0);
+    var primary = try cuda.host.Context.init(dev);
     defer primary.deinit();
     const guard = try primary.enter();
     defer guard.exit();

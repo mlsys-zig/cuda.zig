@@ -66,7 +66,8 @@ test "ptx.atomic add, redAdd, fences, and ldg under multi-block contention" {
     const cubin align(64) = @embedFile("device.cubin");
 
     const drv = try cuda.host.Driver.init();
-    var primary = try cuda.host.Context.init(drv, 0);
+    const dev = try cuda.host.Device.init(drv, 0);
+    var primary = try cuda.host.Context.init(dev);
     defer primary.deinit();
     const guard = try primary.enter();
     defer guard.exit();

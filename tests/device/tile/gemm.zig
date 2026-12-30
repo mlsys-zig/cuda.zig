@@ -320,7 +320,8 @@ const TestEnv = struct {
 
     fn init() !TestEnv {
         const drv = try cuda.host.Driver.init();
-        var primary = try cuda.host.Context.init(drv, 0);
+        const dev = try cuda.host.Device.init(drv, 0);
+        var primary = try cuda.host.Context.init(dev);
         errdefer primary.deinit();
         const guard = try primary.enter();
         errdefer guard.exit();

@@ -74,7 +74,8 @@ test "warp vote, shuffle, and redux intrinsics on GPU" {
     const cubin align(64) = @embedFile("device.cubin");
 
     const drv = try cuda.host.Driver.init();
-    var primary = try cuda.host.Context.init(drv, 0);
+    const dev = try cuda.host.Device.init(drv, 0);
+    var primary = try cuda.host.Context.init(dev);
     defer primary.deinit();
     const guard = try primary.enter();
     defer guard.exit();

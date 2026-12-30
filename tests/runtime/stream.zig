@@ -4,7 +4,8 @@ const cuda = @import("cuda");
 
 test "Stream copy methods reject mismatched slice lengths" {
     const drv = try cuda.host.Driver.init();
-    var primary = try cuda.host.Context.init(drv, 0);
+    const dev = try cuda.host.Device.init(drv, 0);
+    var primary = try cuda.host.Context.init(dev);
     defer primary.deinit();
     const guard = try primary.enter();
     defer guard.exit();

@@ -1,6 +1,7 @@
 const std = @import("std");
 
 const allocator = @import("allocator.zig");
+const Device = @import("Device.zig");
 const Driver = @import("Driver.zig");
 const c = Driver.c;
 
@@ -9,6 +10,12 @@ const RawContext = @typeInfo(c.CUcontext).optional.child;
 /// Zero-sized capability token representing the top-of-stack active CUDA context on the calling thread.
 /// Obtained from `Context.enter().current` or `Context.current()` (for FFI/PyTorch interop).
 pub const CurrentContext = struct {
+    pub fn device(_: CurrentContext) Driver.Error!Device {
+        var raw_dev: c.CUdevice = 0;
+        try Driver.check(c.cuCtxGetDevice(&raw_dev));
+        return .{ .raw = raw_dev };
+    }
+
     pub fn synchronize(_: CurrentContext) Driver.Error!void {
         try Driver.check(c.cuCtxSynchronize());
     }
@@ -34,7 +41,7 @@ pub const CurrentContext = struct {
 /// Thread-safe handle; does not modify thread-local context state until `enter()` is called.
 pub const Context = struct {
     raw: RawContext,
-    device: c.CUdevice,
+    device: Device,
 
     pub const Guard = struct {
         raw: RawContext,
@@ -49,15 +56,12 @@ pub const Context = struct {
     };
 
     /// Retains the primary context for `device` without binding it to the calling thread.
-    pub fn init(drv: Driver, device: u32) Driver.Error!Context {
-        _ = drv;
-        var dev: c.CUdevice = 0;
-        try Driver.check(c.cuDeviceGet(&dev, @intCast(device)));
+    pub fn init(device: Device) Driver.Error!Context {
         var raw_ctx: c.CUcontext = null;
-        try Driver.check(c.cuDevicePrimaryCtxRetain(&raw_ctx, dev));
+        try Driver.check(c.cuDevicePrimaryCtxRetain(&raw_ctx, device.raw));
         return .{
             .raw = raw_ctx orelse return Driver.Error.InvalidContext,
-            .device = dev,
+            .device = device,
         };
     }
 
@@ -71,7 +75,7 @@ pub const Context = struct {
     }
 
     pub fn deinit(self: *Context) void {
-        _ = c.cuDevicePrimaryCtxRelease(self.device);
+        _ = c.cuDevicePrimaryCtxRelease(self.device.raw);
         self.* = undefined;
     }
 
@@ -83,3 +87,7 @@ pub const Context = struct {
         return .{ .raw = self.raw };
     }
 };
+
+test "CurrentContext is zero-sized" {
+    try std.testing.expectEqual(@as(usize, 0), @sizeOf(CurrentContext));
+}
