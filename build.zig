@@ -294,6 +294,10 @@ fn addGpuTests(
         .optimize = optimize,
     });
     runtime_mod.addImport("cuda", cuda_mod);
+    _ = nv.embedCubin(runtime_mod, .{
+        .name = "runtime",
+        .root_source_file = b.path("tests/runtime.zig"),
+    });
     const runtime_tests = b.addTest(.{
         .name = "runtime-test",
         .root_module = runtime_mod,

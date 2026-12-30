@@ -71,6 +71,22 @@ pub fn Kernel(comptime Params: type) type {
             ));
         }
 
+        pub fn maxActiveBlocksPerSm(
+            self: Self,
+            block_threads: u32,
+            dynamic_smem_bytes: usize,
+        ) Driver.Error!u32 {
+            const threads = std.math.cast(c_int, block_threads) orelse return Driver.Error.InvalidValue;
+            var num_blocks: c_int = 0;
+            try Driver.check(c.cuOccupancyMaxActiveBlocksPerMultiprocessor(
+                &num_blocks,
+                self.raw,
+                threads,
+                dynamic_smem_bytes,
+            ));
+            return @intCast(num_blocks);
+        }
+
         pub fn launch(
             self: Self,
             stream: Stream,
