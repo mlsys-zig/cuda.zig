@@ -10,10 +10,10 @@ const InnerLayoutOf = cute.traits.InnerLayout;
 const ptx = @import("../ptx.zig");
 
 /// Ampere `m16n8k16` FP32-accumulate MMA atom (`sm_80+`, `f16` or `Bf16` inputs).
-pub fn SM80_16x8x16(comptime T: type) type {
+pub fn Sm80M16N8K16(comptime T: type) type {
     comptime {
         if (T != f16 and T != abi.dtype.Bf16) {
-            @compileError("SM80_16x8x16 requires f16 or Bf16, got '" ++ @typeName(T) ++ "'");
+            @compileError("Sm80M16N8K16 requires f16 or Bf16, got '" ++ @typeName(T) ++ "'");
         }
     }
     return struct {
@@ -33,7 +33,7 @@ pub fn SM80_16x8x16(comptime T: type) type {
         pub fn cCoord(lane: u32, comptime reg_idx: usize) struct { u32, u32 } {
             comptime {
                 if (reg_idx >= 4) {
-                    @compileError("SM80_16x8x16.cCoord reg_idx must be in 0..3");
+                    @compileError("Sm80M16N8K16.cCoord reg_idx must be in 0..3");
                 }
             }
             std.debug.assert(lane < 32);
@@ -55,8 +55,8 @@ pub fn TiledMma(
     comptime tile_n: u32,
 ) type {
     comptime {
-        if (Atom != SM80_16x8x16(f16) and Atom != SM80_16x8x16(abi.dtype.Bf16)) {
-            @compileError("TiledMma Atom must be SM80_16x8x16(f16) or SM80_16x8x16(Bf16)");
+        if (Atom != Sm80M16N8K16(f16) and Atom != Sm80M16N8K16(abi.dtype.Bf16)) {
+            @compileError("TiledMma Atom must be Sm80M16N8K16(f16) or Sm80M16N8K16(Bf16)");
         }
         if (warp_m == 0 or warp_n == 0 or tile_m == 0 or tile_n == 0) {
             @compileError("TiledMma warp_m, warp_n, tile_m, and tile_n must be > 0");
@@ -245,8 +245,8 @@ pub fn TiledMma(
     };
 }
 
-test "SM80_16x8x16.cCoord is a bijection over 16x8 tile" {
-    const Atom = SM80_16x8x16(f16);
+test "Sm80M16N8K16.cCoord is a bijection over 16x8 tile" {
+    const Atom = Sm80M16N8K16(f16);
     var seen: [16][8]bool = @splat(@splat(false));
 
     for (0..32) |lane_u| {
@@ -265,8 +265,8 @@ test "SM80_16x8x16.cCoord is a bijection over 16x8 tile" {
     }
 }
 
-test "SM80_16x8x16.cCoord pairs adjacent even/odd columns for cvtF16x2" {
-    const Atom = SM80_16x8x16(f16);
+test "Sm80M16N8K16.cCoord pairs adjacent even/odd columns for cvtF16x2" {
+    const Atom = Sm80M16N8K16(f16);
     for (0..32) |lane_u| {
         const lane: u32 = @intCast(lane_u);
         const r0, const c0 = Atom.cCoord(lane, 0);
@@ -283,18 +283,18 @@ test "SM80_16x8x16.cCoord pairs adjacent even/odd columns for cvtF16x2" {
 }
 
 test "TiledMma geometry and odd n_iter metadata" {
-    const Mma = TiledMma(SM80_16x8x16(f16), 2, 4, 128, 128);
+    const Mma = TiledMma(Sm80M16N8K16(f16), 2, 4, 128, 128);
     try std.testing.expectEqual(@as(u32, 256), Mma.num_threads);
     try std.testing.expectEqual(@as(usize, 4), Mma.m_iter);
     try std.testing.expectEqual(@as(usize, 4), Mma.n_iter);
 
-    const OddMma = TiledMma(SM80_16x8x16(abi.dtype.Bf16), 1, 1, 16, 24);
+    const OddMma = TiledMma(Sm80M16N8K16(abi.dtype.Bf16), 1, 1, 16, 24);
     try std.testing.expectEqual(@as(usize, 1), OddMma.m_iter);
     try std.testing.expectEqual(@as(usize, 3), OddMma.n_iter);
 }
 
 test "TiledMma.makeFragmentC zero-initializes all accumulator elements" {
-    const Mma = TiledMma(SM80_16x8x16(f16), 2, 4, 128, 128);
+    const Mma = TiledMma(Sm80M16N8K16(f16), 2, 4, 128, 128);
     const acc = Mma.getThreadSlice(0).makeFragmentC();
     for (acc) |row| {
         for (row) |atom_c| {
@@ -304,7 +304,7 @@ test "TiledMma.makeFragmentC zero-initializes all accumulator elements" {
 }
 
 test "TiledMma.cCoordCta is a bijection over 128x128 CTA tile" {
-    const Mma = TiledMma(SM80_16x8x16(f16), 2, 4, 128, 128);
+    const Mma = TiledMma(Sm80M16N8K16(f16), 2, 4, 128, 128);
     var seen: [128][128]bool = @splat(@splat(false));
     for (0..Mma.num_threads) |tid_u| {
         const sl = Mma.getThreadSlice(@intCast(tid_u));

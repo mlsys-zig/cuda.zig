@@ -34,7 +34,7 @@ fn validateOffsetType(comptime OffsetType: type) void {
     @compileError("ComposedLayout offset must be Int(v), u32, or u64, got " ++ @typeName(OffsetType));
 }
 
-fn computeIndexType(comptime OffsetType: type, comptime Inner: type) type {
+fn ComputeIndexType(comptime OffsetType: type, comptime Inner: type) type {
     var needs_u64 = (OffsetType == u64) or (Inner.Index == u64);
     if (isIntType(OffsetType)) {
         if (OffsetType.value > std.math.maxInt(u32)) needs_u64 = true;
@@ -112,7 +112,7 @@ pub fn AbsorbPlan(comptime Composed: type, comptime InnerResult: type) type {
 }
 
 fn ComposedMethods(comptime Self: type, comptime Outer: type, comptime OffsetType: type, comptime Inner: type) type {
-    const Idx = computeIndexType(OffsetType, Inner);
+    const Idx = ComputeIndexType(OffsetType, Inner);
     const SizeT = @TypeOf(@as(Inner, undefined).size());
     const CosizeT = @TypeOf(@as(Inner, undefined).cosize());
 
@@ -171,7 +171,7 @@ pub fn ComposedLayout(comptime Outer: type, comptime OffsetType: type, comptime 
         @compileError("ComposedLayout Inner must be a plain Layout (nested ComposedLayout is not supported), got " ++ @typeName(Inner));
     }
 
-    const Idx = computeIndexType(OffsetType, Inner);
+    const Idx = ComputeIndexType(OffsetType, Inner);
     const static_flag = isIntType(OffsetType) and Inner.is_static;
 
     if (static_flag) {

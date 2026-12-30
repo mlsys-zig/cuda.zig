@@ -93,7 +93,7 @@ fn flattenValues(val: anytype) FlatTupleType(@TypeOf(val)) {
     return out;
 }
 
-fn unwrapOrTuple(comptime types: []const type) type {
+fn UnwrapOrTuple(comptime types: []const type) type {
     if (types.len == 1) return types[0];
     return @Tuple(types);
 }
@@ -177,8 +177,8 @@ fn CoalescePlanImpl(comptime L: type, comptime preserve_tail_unit: bool) type {
             .groups = groups,
             .count = count,
             .all_unit = all_unit,
-            .OutS = unwrapOrTuple(out_s_arr[0..count]),
-            .OutD = unwrapOrTuple(out_d_arr[0..count]),
+            .OutS = UnwrapOrTuple(out_s_arr[0..count]),
+            .OutD = UnwrapOrTuple(out_d_arr[0..count]),
         };
     };
 
@@ -395,8 +395,8 @@ fn ComposeLeafPlan(comptime FlatLhs: type, comptime S_b: type, comptime D_b: typ
         break :blk .{
             .entries = entries,
             .count = emitted,
-            .OutS = unwrapOrTuple(out_s_arr[0..emitted]),
-            .OutD = unwrapOrTuple(out_d_arr[0..emitted]),
+            .OutS = UnwrapOrTuple(out_s_arr[0..emitted]),
+            .OutD = UnwrapOrTuple(out_d_arr[0..emitted]),
         };
     };
 
@@ -543,8 +543,8 @@ fn ComposePlan(comptime A: type, comptime B: type) type {
             sub_d[i] = Sub.Out.Stride;
         }
         break :blk .{
-            .OutS = unwrapOrTuple(&sub_s),
-            .OutD = unwrapOrTuple(&sub_d),
+            .OutS = UnwrapOrTuple(&sub_s),
+            .OutD = UnwrapOrTuple(&sub_d),
         };
     };
 
@@ -818,7 +818,7 @@ fn ComplementPlan(comptime L: type, comptime Cotarget: type) type {
         raw_s[f_rank] = res_s_T;
         raw_d[f_rank] = if (isIntType(res_s_T) and res_s_T.value == 1) Int(0) else curr_d_T;
 
-        const RawL = Layout(unwrapOrTuple(&raw_s), unwrapOrTuple(&raw_d));
+        const RawL = Layout(UnwrapOrTuple(&raw_s), UnwrapOrTuple(&raw_d));
         break :blk .{
             .RawL = RawL,
             .raw_s = raw_s,
@@ -943,8 +943,8 @@ fn LogicalDividePlan(comptime L: type, comptime Tiler: type) type {
             sub_d[i] = ModeL.Stride;
         }
         break :blk .{
-            .OutS = unwrapOrTuple(&sub_s),
-            .OutD = unwrapOrTuple(&sub_d),
+            .OutS = UnwrapOrTuple(&sub_s),
+            .OutD = UnwrapOrTuple(&sub_d),
         };
     };
 
@@ -1025,10 +1025,10 @@ fn Zip2ByPlan(comptime OrigL: type, comptime DivL: type, comptime Tiler: type) t
         }
 
         break :blk .{
-            .TileS = unwrapOrTuple(&tile_s),
-            .TileD = unwrapOrTuple(&tile_d),
-            .RestS = unwrapOrTuple(&rest_s),
-            .RestD = unwrapOrTuple(&rest_d),
+            .TileS = UnwrapOrTuple(&tile_s),
+            .TileD = UnwrapOrTuple(&tile_d),
+            .RestS = UnwrapOrTuple(&rest_s),
+            .RestD = UnwrapOrTuple(&rest_d),
         };
     };
 
@@ -1457,14 +1457,14 @@ fn DowncastScaleType(comptime T: type, comptime n: comptime_int, comptime Idx: t
     return Idx;
 }
 
-fn DowncastTreeTypes(comptime S: type, comptime D: type, comptime n: comptime_int, comptime Idx: type) struct { OutS: type, OutD: type } {
+fn downcastTreeTypes(comptime S: type, comptime D: type, comptime n: comptime_int, comptime Idx: type) struct { OutS: type, OutD: type } {
     if (isTuple(S)) {
         const s_types = @typeInfo(S).@"struct".field_types;
         const d_types = @typeInfo(D).@"struct".field_types;
         var out_s: [s_types.len]type = undefined;
         var out_d: [s_types.len]type = undefined;
         for (0..s_types.len) |i| {
-            const sub = DowncastTreeTypes(s_types[i], d_types[i], n, Idx);
+            const sub = downcastTreeTypes(s_types[i], d_types[i], n, Idx);
             out_s[i] = sub.OutS;
             out_d[i] = sub.OutD;
         }
@@ -1484,10 +1484,10 @@ fn evalDowncastTree(
     s: S,
     d: D,
 ) struct {
-    s: DowncastTreeTypes(S, D, n, Idx).OutS,
-    d: DowncastTreeTypes(S, D, n, Idx).OutD,
+    s: downcastTreeTypes(S, D, n, Idx).OutS,
+    d: downcastTreeTypes(S, D, n, Idx).OutD,
 } {
-    const TOut = comptime DowncastTreeTypes(S, D, n, Idx);
+    const TOut = comptime downcastTreeTypes(S, D, n, Idx);
     if (comptime isTuple(S)) {
         const s_types = @typeInfo(S).@"struct".field_types;
         const d_types = @typeInfo(D).@"struct".field_types;
@@ -1562,10 +1562,10 @@ fn DowncastPlan(comptime L: type, comptime n: comptime_int) type {
     if (!hasStaticStrideOne(L.Stride)) {
         @compileError("downcast(n > 1) requires at least one static stride-Int(1) leaf");
     }
-    const Probe = DowncastTreeTypes(L.Shape, L.Stride, n, L.Index);
+    const Probe = downcastTreeTypes(L.Shape, L.Stride, n, L.Index);
     const ProbeL = Layout(Probe.OutS, Probe.OutD);
     const OutIdx = ProbeL.Index;
-    const Final = DowncastTreeTypes(L.Shape, L.Stride, n, OutIdx);
+    const Final = downcastTreeTypes(L.Shape, L.Stride, n, OutIdx);
     const OutL = Layout(Final.OutS, Final.OutD);
     return struct {
         const Out = OutL;

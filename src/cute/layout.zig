@@ -113,7 +113,7 @@ fn needsU64Leaf(comptime T: type) bool {
     return false;
 }
 
-fn computeIndexType(comptime CS: type, comptime CD: type) type {
+fn ComputeIndexType(comptime CS: type, comptime CD: type) type {
     var needs_u64 = needsU64Leaf(CS) or needsU64Leaf(CD);
     if (isStaticType(CS)) {
         const sz = staticSizeOf(CS);
@@ -502,7 +502,7 @@ fn collectSliceTypes(
     }
 }
 
-fn SlicePlanTypes(comptime CS: type, comptime CD: type, comptime C: type) struct { Shape: type, Stride: type } {
+fn slicePlanTypes(comptime CS: type, comptime CD: type, comptime C: type) struct { Shape: type, Stride: type } {
     @setEvalBranchQuota(10_000);
     const n = countSliceOutputs(CS, C);
     if (n == 0) {
@@ -521,7 +521,7 @@ pub fn SliceWithOffsetReturn(comptime L: type, comptime C: type) type {
 }
 
 fn SliceResultType(comptime CS: type, comptime CD: type, comptime C: type, comptime Idx: type) type {
-    const plan = SlicePlanTypes(CS, CD, C);
+    const plan = slicePlanTypes(CS, CD, C);
     return struct {
         layout: Layout(plan.Shape, plan.Stride),
         offset: Idx,
@@ -529,7 +529,7 @@ fn SliceResultType(comptime CS: type, comptime CD: type, comptime C: type, compt
 }
 
 fn SliceLayoutType(comptime CS: type, comptime CD: type, comptime C: type) type {
-    const plan = SlicePlanTypes(CS, CD, C);
+    const plan = slicePlanTypes(CS, CD, C);
     return Layout(plan.Shape, plan.Stride);
 }
 
@@ -572,7 +572,7 @@ fn fillSliceOutputs(
 }
 
 fn LayoutMethods(comptime Self: type, comptime CS: type, comptime CD: type) type {
-    const Idx = computeIndexType(CS, CD);
+    const Idx = ComputeIndexType(CS, CD);
     const SizeReturn = if (isStaticType(CS)) Int(staticSizeOf(CS)) else Idx;
     const CosizeReturn = if (isCosizeStatic(CS, CD)) Int(1 + staticMaxOffsetOf(CS, CD)) else Idx;
 
@@ -617,7 +617,7 @@ fn LayoutMethods(comptime Self: type, comptime CS: type, comptime CD: type) type
         }
 
         fn sliceWithOffset(self: Self, coord: anytype) SliceResultType(CS, CD, @TypeOf(coord), Idx) {
-            const plan = comptime SlicePlanTypes(CS, CD, @TypeOf(coord));
+            const plan = comptime slicePlanTypes(CS, CD, @TypeOf(coord));
             const n = comptime countSliceOutputs(CS, @TypeOf(coord));
             var out_s: plan.Shape = undefined;
             var out_d: plan.Stride = undefined;
@@ -646,7 +646,7 @@ fn ModeReturn(comptime CS: type, comptime CD: type, comptime i: usize) type {
 
 fn LayoutImpl(comptime CS: type, comptime CD: type) type {
     comptime validateTreeStructure(CS, CD);
-    const Idx = computeIndexType(CS, CD);
+    const Idx = ComputeIndexType(CS, CD);
     const static_flag = isStaticType(CS) and isStaticType(CD);
     const r = tupleRank(CS);
 

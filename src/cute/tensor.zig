@@ -22,7 +22,7 @@ pub fn isTensorType(comptime T: type) bool {
 
 /// Preserves `const`, `volatile`, `allowzero`, and `addrspace` while degrading over-alignment
 /// (`>= @alignOf(child)`) to natural element alignment (`null`) and preserving under-alignment.
-fn OffsetPtrAttrs(comptime Ptr: type) @TypeOf(@typeInfo(Ptr).pointer.attrs) {
+fn offsetPtrAttrs(comptime Ptr: type) @TypeOf(@typeInfo(Ptr).pointer.attrs) {
     const info = @typeInfo(Ptr).pointer;
     var attrs = info.attrs;
     if (attrs.@"align") |a| {
@@ -129,12 +129,12 @@ pub fn Tensor(comptime Ptr: type, comptime LayoutType: type) type {
         pub const PtrType = Ptr;
         pub const Layout = LayoutType;
         pub const Elem = info.child;
-        pub const ElemPtr = @Pointer(.one, OffsetPtrAttrs(Ptr), info.child, null);
+        pub const ElemPtr = @Pointer(.one, offsetPtrAttrs(Ptr), info.child, null);
 
         const ViewPtr = if (isComposedLayout(LayoutType))
             Ptr
         else
-            @Pointer(.many, OffsetPtrAttrs(Ptr), Elem, null);
+            @Pointer(.many, offsetPtrAttrs(Ptr), Elem, null);
 
         ptr: Ptr,
         layout: LayoutType,

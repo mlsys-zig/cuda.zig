@@ -25,7 +25,7 @@ fn assertKernelSpec(comptime Spec: type) void {
     }
 }
 
-fn specParams(comptime Spec: type) type {
+fn SpecParams(comptime Spec: type) type {
     assertKernelSpec(Spec);
     return Spec.Params;
 }
@@ -48,7 +48,7 @@ pub const Module = struct {
     pub fn getKernel(
         self: Module,
         comptime Spec: type,
-    ) Driver.Error!Kernel(specParams(Spec)) {
+    ) Driver.Error!Kernel(SpecParams(Spec)) {
         var raw_fn: c.CUfunction = null;
         try Driver.check(c.cuModuleGetFunction(&raw_fn, self.raw, Spec.name.ptr));
         const kernel = Kernel(Spec.Params){ .raw = raw_fn };
