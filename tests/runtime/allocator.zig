@@ -21,7 +21,7 @@ test "PinnedAllocator accepts up to 256-byte alignment and rejects 512-byte alig
     );
 }
 
-test "Stream.allocator performs stream-ordered alloc, transfer, and free" {
+test "MemPool performs stream-ordered alloc, transfer, free, and trim" {
     const drv = try cuda.host.Driver.init();
     const dev = try cuda.host.Device.init(drv, 0);
     var primary = try cuda.host.Context.init(dev);
@@ -33,6 +33,11 @@ test "Stream.allocator performs stream-ordered alloc, transfer, and free" {
     const s = try cuda.host.Stream.init(ctx);
     defer s.deinit(ctx);
 
+    const pool = try cuda.host.MemPool.init(dev, .{});
+    defer pool.deinit();
+    try pool.set(.{ .release_threshold = std.math.maxInt(u64) });
+    try pool.set(.{ .reuse_follow_event_dependencies = true });
+
     const pinned = ctx.pinnedAllocator();
     const n: usize = 1024;
     const h_src = try pinned.alloc(u32, n);
@@ -43,15 +48,14 @@ test "Stream.allocator performs stream-ordered alloc, transfer, and free" {
     for (h_src, 0..) |*el, idx| el.* = @intCast(idx * 3 + 7);
     @memset(h_dst, 0);
 
-    const stream_alloc = s.allocator();
+    var stream_pool = pool.streamAllocator(s);
+    const stream_alloc = stream_pool.allocator();
     const d_buf = try stream_alloc.alloc(u32, n);
-    defer {
-        stream_alloc.free(u32, d_buf);
-        s.synchronize() catch {};
-    }
-
     try s.copyHtoD(u32, d_buf, h_src);
     try s.copyDtoH(u32, h_dst, d_buf.asConst());
+    stream_alloc.free(u32, d_buf);
     try s.synchronize();
+    try pool.trim(0);
+
     try std.testing.expectEqualSlices(u32, h_src, h_dst);
 }

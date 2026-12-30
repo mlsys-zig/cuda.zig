@@ -1,8 +1,6 @@
 const std = @import("std");
 
-const cu_mem_async_vtable = @import("allocator.zig").cu_mem_async_vtable;
 const CurrentContext = @import("context.zig").CurrentContext;
-const DeviceAllocator = @import("allocator.zig").DeviceAllocator;
 const DeviceConstSlice = @import("memory.zig").DeviceConstSlice;
 const DeviceSlice = @import("memory.zig").DeviceSlice;
 const Driver = @import("Driver.zig");
@@ -26,16 +24,6 @@ pub const Stream = struct {
     pub fn deinit(self: Stream, _: CurrentContext) void {
         if (self.raw == null) return;
         _ = c.cuStreamDestroy(self.raw);
-    }
-
-    /// Stream-ordered device allocator backed by `cuMemAllocAsync` / `cuMemFreeAsync`.
-    /// Requires a non-default stream; allocations and frees are ordered on this stream.
-    pub fn allocator(self: Stream) DeviceAllocator {
-        std.debug.assert(self.raw != null);
-        return .{
-            .ptr = @ptrCast(self.raw.?),
-            .vtable = &cu_mem_async_vtable,
-        };
     }
 
     pub fn synchronize(self: Stream) Driver.Error!void {

@@ -1,4 +1,6 @@
 pub const DeviceAllocator = @import("host/allocator.zig").DeviceAllocator;
+pub const MemPool = @import("host/allocator.zig").MemPool;
+pub const StreamPoolAllocator = @import("host/allocator.zig").StreamPoolAllocator;
 pub const Context = @import("host/context.zig").Context;
 pub const CurrentContext = @import("host/context.zig").CurrentContext;
 pub const Device = @import("host/Device.zig");
