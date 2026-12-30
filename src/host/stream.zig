@@ -17,15 +17,13 @@ pub const Stream = struct {
         return .{ .raw = @ptrCast(raw) };
     }
 
-    pub fn init(ctx: CurrentContext) Driver.Error!Stream {
-        _ = ctx;
+    pub fn init(_: CurrentContext) Driver.Error!Stream {
         var raw_stream: c.CUstream = null;
         try Driver.check(c.cuStreamCreate(&raw_stream, @intCast(c.CU_STREAM_NON_BLOCKING)));
         return .{ .raw = raw_stream };
     }
 
-    pub fn deinit(self: Stream, ctx: CurrentContext) void {
-        _ = ctx;
+    pub fn deinit(self: Stream, _: CurrentContext) void {
         if (self.raw == null) return;
         _ = c.cuStreamDestroy(self.raw);
     }
@@ -81,8 +79,7 @@ pub const Stream = struct {
 pub const Event = struct {
     raw: c.CUevent,
 
-    pub fn init(ctx: CurrentContext, timing: bool, blocking: bool) Driver.Error!Event {
-        _ = ctx;
+    pub fn init(_: CurrentContext, timing: bool, blocking: bool) Driver.Error!Event {
         var flags: c_uint = 0;
         if (blocking) flags |= @intCast(c.CU_EVENT_BLOCKING_SYNC);
         if (!timing) flags |= @intCast(c.CU_EVENT_DISABLE_TIMING);
@@ -91,8 +88,7 @@ pub const Event = struct {
         return .{ .raw = raw_ev };
     }
 
-    pub fn deinit(self: Event, ctx: CurrentContext) void {
-        _ = ctx;
+    pub fn deinit(self: Event, _: CurrentContext) void {
         if (self.raw == null) return;
         _ = c.cuEventDestroy(self.raw);
     }

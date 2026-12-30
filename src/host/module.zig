@@ -28,16 +28,14 @@ fn specParams(comptime Spec: type) type {
 pub const Module = struct {
     raw: c.CUmodule,
 
-    pub fn loadCubin(ctx: CurrentContext, cubin: []const u8) Driver.Error!Module {
-        _ = ctx;
+    pub fn loadCubin(_: CurrentContext, cubin: []const u8) Driver.Error!Module {
         if (cubin.len == 0) return Driver.Error.InvalidImage;
         var raw_mod: c.CUmodule = null;
         try Driver.check(c.cuModuleLoadData(&raw_mod, cubin.ptr));
         return .{ .raw = raw_mod };
     }
 
-    pub fn unload(self: Module, ctx: CurrentContext) void {
-        _ = ctx;
+    pub fn unload(self: Module, _: CurrentContext) void {
         if (self.raw == null) return;
         _ = c.cuModuleUnload(self.raw);
     }
