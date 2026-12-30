@@ -18,8 +18,8 @@ test "Event.init timing flag controls CU_EVENT_DISABLE_TIMING" {
     defer timed_a.deinit(ctx);
     const timed_b = try cuda.host.Event.init(ctx, true, false);
     defer timed_b.deinit(ctx);
-    try timed_a.record(s);
-    try timed_b.record(s);
+    try s.recordEvent(timed_a, .default);
+    try s.recordEvent(timed_b, .default);
     try timed_b.synchronize();
     try std.testing.expect((try cuda.host.Event.elapsedMs(timed_a, timed_b)) >= 0.0);
 
@@ -27,8 +27,8 @@ test "Event.init timing flag controls CU_EVENT_DISABLE_TIMING" {
     defer untimed_a.deinit(ctx);
     const untimed_b = try cuda.host.Event.init(ctx, false, false);
     defer untimed_b.deinit(ctx);
-    try untimed_a.record(s);
-    try untimed_b.record(s);
+    try s.recordEvent(untimed_a, .default);
+    try s.recordEvent(untimed_b, .default);
     try untimed_b.synchronize();
     try std.testing.expectError(
         cuda.host.Driver.Error.InvalidHandle,

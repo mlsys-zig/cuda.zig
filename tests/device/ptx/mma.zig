@@ -143,7 +143,7 @@ fn runMmaTest(comptime T: type, comptime Spec: type) !void {
     const ev_end = try cuda.host.Event.init(ctx, true, false);
     defer ev_end.deinit(ctx);
 
-    try ev_start.record(stream);
+    try stream.recordEvent(ev_start, .default);
     try kernel.launch(stream, .{
         .grid = .{ .x = 1 },
         .block = .{ .x = 32 },
@@ -154,7 +154,7 @@ fn runMmaTest(comptime T: type, comptime Spec: type) !void {
         .c = d_c.ptr,
         .smem_b_offset = 56 * 1024,
     });
-    try ev_end.record(stream);
+    try stream.recordEvent(ev_end, .default);
     try stream.copyDtoH(f32, &h_c, d_c.asConst());
     try stream.synchronize();
 

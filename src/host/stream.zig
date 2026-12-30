@@ -60,8 +60,20 @@ pub const Stream = struct {
         }
     }
 
-    pub fn waitEvent(self: Stream, event: Event) Driver.Error!void {
-        try Driver.check(c.cuStreamWaitEvent(self.raw, event.raw, 0));
+    pub fn recordEvent(self: Stream, event: Event, mode: Event.Mode) Driver.Error!void {
+        const flags: c_uint = switch (mode) {
+            .default => c.CU_EVENT_RECORD_DEFAULT,
+            .external => c.CU_EVENT_RECORD_EXTERNAL,
+        };
+        try Driver.check(c.cuEventRecordWithFlags(event.raw, self.raw, flags));
+    }
+
+    pub fn waitEvent(self: Stream, event: Event, mode: Event.Mode) Driver.Error!void {
+        const flags: c_uint = switch (mode) {
+            .default => c.CU_EVENT_WAIT_DEFAULT,
+            .external => c.CU_EVENT_WAIT_EXTERNAL,
+        };
+        try Driver.check(c.cuStreamWaitEvent(self.raw, event.raw, flags));
     }
 
     pub fn query(self: Stream) Driver.Error!bool {
@@ -79,6 +91,13 @@ pub const Stream = struct {
 pub const Event = struct {
     raw: c.CUevent,
 
+    pub const Mode = enum {
+        /// Normal stream op; inside stream capture, tracks internal capture fork/join dependencies only.
+        default,
+        /// Inside stream capture, emits an explicit graph event node; behaves like `.default` outside capture.
+        external,
+    };
+
     pub fn init(_: CurrentContext, timing: bool, blocking: bool) Driver.Error!Event {
         var flags: c_uint = 0;
         if (blocking) flags |= @intCast(c.CU_EVENT_BLOCKING_SYNC);
@@ -91,10 +110,6 @@ pub const Event = struct {
     pub fn deinit(self: Event, _: CurrentContext) void {
         if (self.raw == null) return;
         _ = c.cuEventDestroy(self.raw);
-    }
-
-    pub fn record(self: Event, stream: Stream) Driver.Error!void {
-        try Driver.check(c.cuEventRecord(self.raw, stream.raw));
     }
 
     pub fn query(self: Event) Driver.Error!bool {
