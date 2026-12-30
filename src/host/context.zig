@@ -10,10 +10,22 @@ const RawContext = @typeInfo(c.CUcontext).optional.child;
 /// Zero-sized capability token representing the top-of-stack active CUDA context on the calling thread.
 /// Obtained from `Context.enter().current` or `Context.current()` (for FFI/PyTorch interop).
 pub const CurrentContext = struct {
+    pub const MemInfo = struct {
+        free: usize,
+        total: usize,
+    };
+
     pub fn device(_: CurrentContext) Driver.Error!Device {
         var raw_dev: c.CUdevice = 0;
         try Driver.check(c.cuCtxGetDevice(&raw_dev));
         return .{ .raw = raw_dev };
+    }
+
+    pub fn memInfo(_: CurrentContext) Driver.Error!MemInfo {
+        var free: usize = 0;
+        var total: usize = 0;
+        try Driver.check(c.cuMemGetInfo(&free, &total));
+        return .{ .free = free, .total = total };
     }
 
     pub fn synchronize(_: CurrentContext) Driver.Error!void {
