@@ -34,7 +34,7 @@ test "Graph captures multi-op pipeline and replays with mutated pinned input" {
     const cubin align(64) = @embedFile("runtime.cubin");
     const mod = try cuda.host.Module.loadCubin(ctx, cubin);
     defer mod.unload(ctx);
-    const kernel = try mod.getKernel(GraphAddKernel);
+    const kernel = try mod.getKernel(ctx, GraphAddKernel);
 
     const stream = try cuda.host.Stream.init(ctx);
     defer stream.deinit(ctx);
@@ -99,7 +99,7 @@ test "Graph captures external events for in-graph elapsedMs tracing" {
     const cubin align(64) = @embedFile("runtime.cubin");
     const mod = try cuda.host.Module.loadCubin(ctx, cubin);
     defer mod.unload(ctx);
-    const kernel = try mod.getKernel(GraphAddKernel);
+    const kernel = try mod.getKernel(ctx, GraphAddKernel);
 
     const stream = try cuda.host.Stream.init(ctx);
     defer stream.deinit(ctx);
@@ -154,7 +154,7 @@ test "GraphExec.update updates kernel target buffer in place" {
     const cubin align(64) = @embedFile("runtime.cubin");
     const mod = try cuda.host.Module.loadCubin(ctx, cubin);
     defer mod.unload(ctx);
-    const kernel = try mod.getKernel(GraphAddKernel);
+    const kernel = try mod.getKernel(ctx, GraphAddKernel);
 
     const stream = try cuda.host.Stream.init(ctx);
     defer stream.deinit(ctx);

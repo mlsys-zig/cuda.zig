@@ -76,7 +76,7 @@ test "ptx.atomic add, redAdd, fences, and ldg under multi-block contention" {
     const mod = try cuda.host.Module.loadCubin(ctx, cubin);
     defer mod.unload(ctx);
 
-    const kernel = try mod.getKernel(AtomicContentionKernel);
+    const kernel = try mod.getKernel(ctx, AtomicContentionKernel);
     const stream = try cuda.host.Stream.init(ctx);
     defer stream.deinit(ctx);
 

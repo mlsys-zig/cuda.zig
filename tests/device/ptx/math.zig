@@ -79,7 +79,7 @@ test "ptx.math SFU primitives match std.math across LLM value ranges" {
     const mod = try cuda.host.Module.loadCubin(ctx, cubin);
     defer mod.unload(ctx);
 
-    const kernel = try mod.getKernel(MathKernel);
+    const kernel = try mod.getKernel(ctx, MathKernel);
     const stream = try cuda.host.Stream.init(ctx);
     defer stream.deinit(ctx);
 

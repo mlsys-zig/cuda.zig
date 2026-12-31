@@ -47,13 +47,14 @@ pub const Module = struct {
 
     pub fn getKernel(
         self: Module,
+        ctx: CurrentContext,
         comptime Spec: type,
     ) Driver.Error!Kernel(SpecParams(Spec)) {
         var raw_fn: c.CUfunction = null;
         try Driver.check(c.cuModuleGetFunction(&raw_fn, self.raw, Spec.name.ptr));
         const kernel = Kernel(Spec.Params){ .raw = raw_fn };
         if (Spec.max_dynamic_smem_bytes) |smem| {
-            try kernel.setMaxDynamicSharedBytes(smem);
+            try kernel.setMaxDynamicSharedBytes(ctx, smem);
         }
         return kernel;
     }
@@ -67,7 +68,7 @@ pub fn Kernel(comptime Params: type) type {
         raw: c.CUfunction,
 
         /// Required when `shared_mem_bytes > 49152` on Ampere (`sm_86`).
-        pub fn setMaxDynamicSharedBytes(self: Self, bytes: u32) Driver.Error!void {
+        pub fn setMaxDynamicSharedBytes(self: Self, _: CurrentContext, bytes: u32) Driver.Error!void {
             const val = std.math.cast(c_int, bytes) orelse return Driver.Error.InvalidValue;
             try Driver.check(c.cuFuncSetAttribute(
                 self.raw,
@@ -78,6 +79,7 @@ pub fn Kernel(comptime Params: type) type {
 
         pub fn maxActiveBlocksPerSm(
             self: Self,
+            _: CurrentContext,
             block_threads: u32,
             dynamic_smem_bytes: usize,
         ) Driver.Error!u32 {

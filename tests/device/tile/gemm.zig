@@ -56,8 +56,8 @@ fn ctaSwizzle(bidx: u32, bidy: u32, f: u32) struct { m: u32, n: u32 } {
 pub const PreparedKernel = struct {
     raw: cuda.host.Kernel(Params),
 
-    pub fn init(mod: cuda.host.Module) !PreparedKernel {
-        return .{ .raw = try mod.getKernel(GemmTiledKernel) };
+    pub fn init(ctx: cuda.host.CurrentContext, mod: cuda.host.Module) !PreparedKernel {
+        return .{ .raw = try mod.getKernel(ctx, GemmTiledKernel) };
     }
 
     pub fn launch(
@@ -330,7 +330,7 @@ const TestEnv = struct {
         errdefer mod.unload(ctx);
         const stream = try cuda.host.Stream.init(ctx);
         errdefer stream.deinit(ctx);
-        const kernel = try PreparedKernel.init(mod);
+        const kernel = try PreparedKernel.init(ctx, mod);
         return .{
             .primary = primary,
             .guard = guard,

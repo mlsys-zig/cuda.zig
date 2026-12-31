@@ -110,7 +110,7 @@ fn runMmaTest(comptime T: type, comptime Spec: type) !void {
     const mod = try cuda.host.Module.loadCubin(ctx, cubin);
     defer mod.unload(ctx);
 
-    const kernel = try mod.getKernel(Spec);
+    const kernel = try mod.getKernel(ctx, Spec);
     const stream = try cuda.host.Stream.init(ctx);
     defer stream.deinit(ctx);
 

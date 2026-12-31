@@ -73,7 +73,7 @@ test "ptx.cvt f32ToBf16 and f32x2ToBf16x2 match software Bf16.fromF32" {
     const mod = try cuda.host.Module.loadCubin(ctx, cubin);
     defer mod.unload(ctx);
 
-    const kernel = try mod.getKernel(CvtBf16Kernel);
+    const kernel = try mod.getKernel(ctx, CvtBf16Kernel);
     const stream = try cuda.host.Stream.init(ctx);
     defer stream.deinit(ctx);
 

@@ -45,8 +45,8 @@ test "ptx.griddepcontrol producer/consumer pipeline executes correctly" {
     const cubin align(64) = @embedFile("device.cubin");
     const mod = try cuda.host.Module.loadCubin(ctx, cubin);
     defer mod.unload(ctx);
-    const producer = try mod.getKernel(ProducerKernel);
-    const consumer = try mod.getKernel(ConsumerKernel);
+    const producer = try mod.getKernel(ctx, ProducerKernel);
+    const consumer = try mod.getKernel(ctx, ConsumerKernel);
 
     const stream = try cuda.host.Stream.init(ctx);
     defer stream.deinit(ctx);

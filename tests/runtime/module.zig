@@ -34,9 +34,9 @@ test "Kernel.maxActiveBlocksPerSm queries occupancy" {
     const cubin align(64) = @embedFile("runtime.cubin");
     const mod = try cuda.host.Module.loadCubin(ctx, cubin);
     defer mod.unload(ctx);
-    const kernel = try mod.getKernel(AddKernel);
+    const kernel = try mod.getKernel(ctx, AddKernel);
 
-    const blocks_per_sm = try kernel.maxActiveBlocksPerSm(128, 0);
+    const blocks_per_sm = try kernel.maxActiveBlocksPerSm(ctx, 128, 0);
     try std.testing.expect(blocks_per_sm >= 1);
 }
 
@@ -52,7 +52,7 @@ test "Kernel.launch executes via cuLaunchKernelEx with programmatic_serializatio
     const cubin align(64) = @embedFile("runtime.cubin");
     const mod = try cuda.host.Module.loadCubin(ctx, cubin);
     defer mod.unload(ctx);
-    const kernel = try mod.getKernel(AddKernel);
+    const kernel = try mod.getKernel(ctx, AddKernel);
 
     const stream = try cuda.host.Stream.init(ctx);
     defer stream.deinit(ctx);
