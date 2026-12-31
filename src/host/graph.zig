@@ -1,5 +1,6 @@
 const std = @import("std");
 
+const CurrentContext = @import("context.zig").CurrentContext;
 const Driver = @import("Driver.zig");
 const c = Driver.c;
 const Stream = @import("stream.zig").Stream;
@@ -48,7 +49,7 @@ pub const Graph = struct {
         _ = c.cuGraphDestroy(self.raw);
     }
 
-    pub fn instantiate(self: Graph) Driver.Error!GraphExec {
+    pub fn instantiate(self: Graph, _: CurrentContext) Driver.Error!GraphExec {
         var raw_exec: c.CUgraphExec = null;
         try Driver.check(c.cuGraphInstantiate(&raw_exec, self.raw, 0));
         return .{ .raw = raw_exec };

@@ -69,7 +69,7 @@ test "Graph captures multi-op pipeline and replays with mutated pinned input" {
     const graph = try cap.end();
     defer graph.deinit();
 
-    const exec = try graph.instantiate();
+    const exec = try graph.instantiate(ctx);
     defer exec.deinit();
 
     // First replay
@@ -132,7 +132,7 @@ test "Graph captures external events for in-graph elapsedMs tracing" {
     const graph = try cap.end();
     defer graph.deinit();
 
-    const exec = try graph.instantiate();
+    const exec = try graph.instantiate(ctx);
     defer exec.deinit();
 
     try exec.launch(stream);
@@ -190,7 +190,7 @@ test "GraphExec.update updates kernel target buffer in place" {
     const g1 = try cap1.end();
     defer g1.deinit();
 
-    const exec = try g1.instantiate();
+    const exec = try g1.instantiate(ctx);
     defer exec.deinit();
 
     // Updated graph targeting d_dst2 with delta = 7
