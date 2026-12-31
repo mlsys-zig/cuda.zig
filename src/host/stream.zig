@@ -6,23 +6,23 @@ const DeviceSlice = @import("memory.zig").DeviceSlice;
 const Driver = @import("Driver.zig");
 const c = Driver.c;
 
+const RawStream = @typeInfo(c.CUstream).optional.child;
+
 pub const Stream = struct {
-    raw: c.CUstream = null,
+    raw: RawStream,
 
-    pub const default = Stream{ .raw = null };
-
-    pub fn fromRaw(raw: ?*anyopaque) Stream {
+    pub fn fromRaw(raw: *anyopaque) Stream {
+        std.debug.assert(@intFromPtr(raw) > 2);
         return .{ .raw = @ptrCast(raw) };
     }
 
     pub fn init(_: CurrentContext) Driver.Error!Stream {
         var raw_stream: c.CUstream = null;
         try Driver.check(c.cuStreamCreate(&raw_stream, @intCast(c.CU_STREAM_NON_BLOCKING)));
-        return .{ .raw = raw_stream };
+        return .{ .raw = raw_stream orelse return Driver.Error.InvalidHandle };
     }
 
     pub fn deinit(self: Stream, _: CurrentContext) void {
-        if (self.raw == null) return;
         _ = c.cuStreamDestroy(self.raw);
     }
 

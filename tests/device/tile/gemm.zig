@@ -487,22 +487,22 @@ test "gemm_tiled_tn rejects misaligned pointers and non-multiple-of-8 N/K" {
 
     try std.testing.expectError(
         error.UnsupportedAlignment,
-        env.kernel.launch(cuda.host.Stream.default, misaligned.constPtr(), d_buf.constPtr(), d_buf.ptr, 128, 128, 32),
+        env.kernel.launch(env.stream, misaligned.constPtr(), d_buf.constPtr(), d_buf.ptr, 128, 128, 32),
     );
     try std.testing.expectError(
         error.UnsupportedAlignment,
-        env.kernel.launch(cuda.host.Stream.default, d_buf.constPtr(), misaligned.constPtr(), d_buf.ptr, 128, 128, 32),
+        env.kernel.launch(env.stream, d_buf.constPtr(), misaligned.constPtr(), d_buf.ptr, 128, 128, 32),
     );
     try std.testing.expectError(
         error.UnsupportedAlignment,
-        env.kernel.launch(cuda.host.Stream.default, d_buf.constPtr(), d_buf.constPtr(), misaligned.ptr, 128, 128, 32),
+        env.kernel.launch(env.stream, d_buf.constPtr(), d_buf.constPtr(), misaligned.ptr, 128, 128, 32),
     );
     try std.testing.expectError(
         error.UnsupportedAlignment,
-        env.kernel.launch(cuda.host.Stream.default, d_buf.constPtr(), d_buf.constPtr(), d_buf.ptr, 128, 130, 32),
+        env.kernel.launch(env.stream, d_buf.constPtr(), d_buf.constPtr(), d_buf.ptr, 128, 130, 32),
     );
     try std.testing.expectError(
         error.UnsupportedAlignment,
-        env.kernel.launch(cuda.host.Stream.default, d_buf.constPtr(), d_buf.constPtr(), d_buf.ptr, 128, 128, 30),
+        env.kernel.launch(env.stream, d_buf.constPtr(), d_buf.constPtr(), d_buf.ptr, 128, 128, 30),
     );
 }

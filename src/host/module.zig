@@ -99,14 +99,13 @@ pub fn Kernel(comptime Params: type) type {
             params: Params,
         ) Driver.Error!void {
             if (comptime builtin.mode.runtimeSafety()) {
-                if (stream.raw != null) {
-                    var stream_ctx: c.CUcontext = null;
-                    var cur_ctx: c.CUcontext = null;
-                    if (c.cuStreamGetCtx(stream.raw, &stream_ctx) == c.CUDA_SUCCESS and
-                        c.cuCtxGetCurrent(&cur_ctx) == c.CUDA_SUCCESS)
-                    {
-                        std.debug.assert(stream_ctx == cur_ctx);
-                    }
+                var stream_ctx: c.CUcontext = null;
+                var cur_ctx: c.CUcontext = null;
+                if (c.cuStreamGetCtx(stream.raw, &stream_ctx) == c.CUDA_SUCCESS and
+                    c.cuCtxGetCurrent(&cur_ctx) == c.CUDA_SUCCESS and
+                    cur_ctx != null)
+                {
+                    std.debug.assert(stream_ctx == cur_ctx);
                 }
             }
             if (!cfg.programmatic_serialization and cfg.cluster_dim == null) {

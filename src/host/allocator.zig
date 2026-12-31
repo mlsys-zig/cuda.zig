@@ -120,9 +120,7 @@ pub const MemPool = struct {
     }
 
     /// Returns a stack-owned `{ pool, stream }` adapter for stream-ordered pool allocations.
-    /// Requires a non-default stream.
     pub fn streamAllocator(self: MemPool, stream: Stream) StreamPoolAllocator {
-        std.debug.assert(stream.raw != null);
         return .{ .pool = self, .stream = stream };
     }
 };

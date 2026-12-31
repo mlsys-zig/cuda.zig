@@ -37,9 +37,8 @@ pub const Graph = struct {
         }
     };
 
-    /// Begins stream capture on `stream`. Requires a non-default stream.
+    /// Begins stream capture on `stream`.
     pub fn beginCapture(stream: Stream, mode: CaptureMode) Driver.Error!Capture {
-        std.debug.assert(stream.raw != null);
         try Driver.check(c.cuStreamBeginCapture(stream.raw, @backingInt(mode)));
         return .{ .stream = stream };
     }
